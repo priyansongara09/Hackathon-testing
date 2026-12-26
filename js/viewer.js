@@ -88,6 +88,7 @@
   let mediaCall = null;
   let userDisconnected = false;
   let hasEverConnected = false;
+  let hasActiveStream = false;
   let reconnectAttempts = 0;
   let reconnectTimer = null;
   let connectTimeoutTimer = null;
@@ -448,6 +449,7 @@
 
   function cleanupSession() {
     clearTimers();
+    hasActiveStream = false;
     detector.stop();
     updateFaceCountUI(0);
     if (mediaCall) {
@@ -463,6 +465,8 @@
       peer = null;
     }
     remoteVideo.srcObject = null;
+    muteBtn.disabled = false;
+    updateMuteButton();
   }
 
   function showPairingView() {
@@ -483,9 +487,10 @@
   function scheduleReconnect(reason) {
     if (userDisconnected || !targetCode) return;
 
+    hasActiveStream = false;
     if (reconnectAttempts >= cfg.MAX_RECONNECT_ATTEMPTS) {
       ui.setStatus(viewerStatusEl, 'error', 'Disconnected');
-      feedBadge.textContent = 'Offline';
+      feedBadge.textContent = 'Disconnected';
       placeholderText.textContent = 'Connection lost. Tap Reconnect to try again.';
       streamPlaceholder.classList.remove('hidden');
       showError(`${reason} Auto-reconnect reached max attempts.`);
@@ -494,16 +499,21 @@
 
     reconnectAttempts += 1;
     const delay = Math.min(cfg.RECONNECT_DELAY_MS * reconnectAttempts, 10000);
-    ui.setStatus(viewerStatusEl, 'connecting', 'Reconnecting');
+    ui.setStatus(viewerStatusEl, 'connecting', 'Connecting...');
     feedBadge.textContent = `Retry ${reconnectAttempts}/${cfg.MAX_RECONNECT_ATTEMPTS}`;
-    placeholderText.textContent = `${reason} Reconnecting in ${Math.round(delay / 1000)}s…`;
+    placeholderText.textContent = `${reason} Reconnecting in ${Math.round(delay / 1000)}s...`;
     streamPlaceholder.classList.remove('hidden');
 
     clearTimers();
     reconnectTimer = setTimeout(() => {
-      if (!userDisconnected && targetCode) {
-        connectToCamera(targetCode, { isRetry: true });
+      if (userDisconnected || !targetCode) return;
+      if (!navigator.onLine) {
+        ui.setStatus(viewerStatusEl, 'error', 'Disconnected');
+        feedBadge.textContent = 'Disconnected';
+        scheduleReconnect('Device is offline.');
+        return;
       }
+      connectToCamera(targetCode, { isRetry: true });
     }, delay);
   }
 
@@ -534,36 +544,41 @@
     }
 
     showStreamView(clean);
-    ui.setStatus(viewerStatusEl, 'connecting', isRetry ? 'Reconnecting' : 'Connecting');
-    feedBadge.textContent = isRetry ? `Retry ${reconnectAttempts}` : 'Connecting';
-    placeholderText.textContent = 'Contacting camera phone…';
+    ui.setStatus(viewerStatusEl, 'connecting', 'Connecting...');
+    feedBadge.textContent = isRetry ? `Retry ${reconnectAttempts}` : 'Connecting...';
+    placeholderText.textContent = isRetry ? 'Reconnecting to camera...' : 'Contacting camera phone...';
 
     const expectedCameraId = cfg.cameraPeerId(clean);
-    peer = new window.Peer(undefined, cfg.PEER_OPTIONS);
+    const activePeer = new window.Peer(undefined, cfg.PEER_OPTIONS);
+    peer = activePeer;
 
     connectTimeoutTimer = setTimeout(() => {
-      if (!mediaCall && !userDisconnected) {
+      if (peer === activePeer && !hasActiveStream && !userDisconnected) {
         if (hasEverConnected) {
-          scheduleReconnect('Timed out waiting for camera.');
+          scheduleReconnect('Timed out waiting for camera stream.');
         } else {
           cleanupSession();
-          ui.setStatus(viewerStatusEl, 'error', 'Not Found');
+          ui.setStatus(viewerStatusEl, 'error', 'Disconnected');
           showPairingView();
           showError('Could not reach camera. Confirm the camera page is open and the code matches.');
         }
       }
-    }, 12000);
+    }, 15000);
 
-    peer.on('open', () => {
-      dataConn = peer.connect(expectedCameraId, { reliable: true });
+    activePeer.on('open', () => {
+      if (peer !== activePeer) return;
+      const conn = activePeer.connect(expectedCameraId, { reliable: true });
+      dataConn = conn;
 
-      dataConn.on('open', () => {
-        placeholderText.textContent = 'Paired! Starting encrypted video stream…';
-        ui.setStatus(viewerStatusEl, 'connected', 'Connected');
-        feedBadge.textContent = 'Paired';
+      conn.on('open', () => {
+        if (dataConn !== conn) return;
+        placeholderText.textContent = 'Paired! Starting encrypted video stream...';
+        ui.setStatus(viewerStatusEl, 'connecting', 'Connecting...');
+        feedBadge.textContent = 'Connecting...';
       });
 
-      dataConn.on('data', (msg) => {
+      conn.on('data', (msg) => {
+        if (dataConn !== conn) return;
         if (msg?.type === 'camera-ready' && msg.hasAudio === false) {
           muteBtn.disabled = true;
           muteBtn.textContent = '🔇 No Camera Mic';
@@ -573,27 +588,48 @@
         }
       });
 
-      dataConn.on('close', () => {
-        if (!userDisconnected) scheduleReconnect('Camera connection closed.');
+      conn.on('close', () => {
+        if (dataConn === conn && !userDisconnected) {
+          scheduleReconnect('Camera connection closed.');
+        }
       });
 
-      dataConn.on('error', () => {
-        if (!userDisconnected) scheduleReconnect('Data channel interrupted.');
+      conn.on('error', () => {
+        if (dataConn === conn && !userDisconnected) {
+          scheduleReconnect('Data channel interrupted.');
+        }
       });
     });
 
-    peer.on('call', (call) => {
+    activePeer.on('call', (call) => {
+      if (peer !== activePeer) {
+        try { call.close(); } catch (_) {}
+        return;
+      }
       if (call.peer !== expectedCameraId) {
         call.close();
         return;
       }
 
+      if (mediaCall && mediaCall !== call) {
+        try { mediaCall.close(); } catch (_) {}
+      }
+
       mediaCall = call;
+      let detectionStartedForCall = false;
+      const startDetectionOnce = () => {
+        if (detectionStartedForCall || mediaCall !== call || !remoteVideo.srcObject) return;
+        detectionStartedForCall = true;
+        ensureDetectionRunning();
+      };
+
       call.answer();
 
       call.on('stream', (remoteStream) => {
+        if (mediaCall !== call || peer !== activePeer) return;
         clearTimers();
         hasEverConnected = true;
+        hasActiveStream = true;
         reconnectAttempts = 0;
 
         remoteVideo.srcObject = remoteStream;
@@ -605,33 +641,50 @@
         });
 
         streamPlaceholder.classList.add('hidden');
-        ui.setStatus(viewerStatusEl, 'streaming', 'Streaming');
-        feedBadge.textContent = 'LIVE';
+        ui.setStatus(viewerStatusEl, 'streaming', 'Live');
+        feedBadge.textContent = 'Live';
         addLogLine(`Connected to camera ${cfg.formatCode(clean)}`, 'info');
         ui.showToast('Live feed connected', 'success');
 
         if (remoteVideo.readyState >= 2) {
-          ensureDetectionRunning();
+          startDetectionOnce();
         } else {
-          remoteVideo.addEventListener('loadeddata', () => ensureDetectionRunning(), { once: true });
-          remoteVideo.addEventListener('playing', () => ensureDetectionRunning(), { once: true });
+          remoteVideo.addEventListener('loadeddata', startDetectionOnce, { once: true });
+          remoteVideo.addEventListener('playing', startDetectionOnce, { once: true });
         }
       });
 
       call.on('close', () => {
-        if (!userDisconnected) scheduleReconnect('Video stream stopped.');
+        if (mediaCall === call && !userDisconnected) {
+          scheduleReconnect('Video stream stopped.');
+        }
       });
 
       call.on('error', () => {
-        if (!userDisconnected) scheduleReconnect('Video stream error.');
+        if (mediaCall === call && !userDisconnected) {
+          scheduleReconnect('Video stream error.');
+        }
       });
+
+      // Detect dropped WebRTC paths promptly on mobile networks.
+      if (call.peerConnection) {
+        call.peerConnection.addEventListener('iceconnectionstatechange', () => {
+          const iceState = call.peerConnection.iceConnectionState;
+          if ((iceState === 'failed' || iceState === 'closed') && mediaCall === call && !userDisconnected) {
+            scheduleReconnect('Stream connection lost.');
+          }
+        });
+      }
     });
 
-    peer.on('disconnected', () => {
-      if (!userDisconnected) scheduleReconnect('Lost signaling server.');
+    activePeer.on('disconnected', () => {
+      if (peer === activePeer && !userDisconnected && !hasActiveStream) {
+        scheduleReconnect('Lost signaling server.');
+      }
     });
 
-    peer.on('error', (err) => {
+    activePeer.on('error', (err) => {
+      if (peer !== activePeer) return;
       const type = err?.type || '';
       if (type === 'peer-unavailable') {
         clearTimers();
@@ -639,7 +692,7 @@
           scheduleReconnect('Camera went offline.');
         } else {
           cleanupSession();
-          ui.setStatus(viewerStatusEl, 'error', 'Not Found');
+          ui.setStatus(viewerStatusEl, 'error', 'Disconnected');
           showPairingView();
           showError(`No active camera found for code "${cfg.formatCode(clean)}". Check the code on the camera phone.`);
         }
@@ -663,7 +716,7 @@
     unknownAlertBanner.classList.add('hidden');
     cleanupSession();
     clearError();
-    ui.setStatus(viewerStatusEl, 'idle', 'Not Connected');
+    ui.setStatus(viewerStatusEl, 'idle', 'Disconnected');
     setDetectState(detector.isLoaded() ? 'active' : 'loading', detector.isLoaded() ? 'ready (waiting for video)' : 'loading');
     showPairingView();
   }
@@ -847,6 +900,36 @@
   });
 
   disconnectBtn.addEventListener('click', disconnectViewer);
+
+  // Resume streaming promptly after mobile network drop or returning to this tab.
+  window.addEventListener('online', () => {
+    if (!userDisconnected && targetCode && !hasActiveStream) {
+      reconnectAttempts = 0;
+      clearTimers();
+      connectToCamera(targetCode, { isRetry: true });
+    }
+  });
+
+  window.addEventListener('offline', () => {
+    if (!userDisconnected && targetCode) {
+      ui.setStatus(viewerStatusEl, 'error', 'Disconnected');
+      feedBadge.textContent = 'Disconnected';
+      placeholderText.textContent = 'Device offline — waiting for network...';
+      streamPlaceholder.classList.remove('hidden');
+    }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (
+      document.visibilityState === 'visible' &&
+      !userDisconnected &&
+      targetCode &&
+      !hasActiveStream &&
+      !reconnectTimer
+    ) {
+      connectToCamera(targetCode, { isRetry: true });
+    }
+  });
 
   window.addEventListener('beforeunload', () => {
     userDisconnected = true;
