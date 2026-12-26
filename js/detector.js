@@ -15,9 +15,11 @@ window.RECAM_DETECTOR = (() => {
 
   let modelsLoaded = false;
   let modelsPromise = null;
-  let intervalId = null;
+  let loopTimerId = null;
+  let runGeneration = 0;
   let isDetecting = false;
   let enabled = true;
+  let frameCanvas = null; // Reused offscreen canvas to reduce WebGL memory pressure on old phones
 
   let activeVideo = null;
   let activeCanvas = null;
@@ -37,11 +39,12 @@ window.RECAM_DETECTOR = (() => {
       throw new Error('face-api.js failed to load. Check your internet connection and reload.');
     }
 
+    const baseUri = String(modelUrl || './models').replace(/\/+$/, '');
     modelsPromise = (async () => {
       await Promise.all([
-        window.faceapi.nets.tinyFaceDetector.loadFromUri(modelUrl),
-        window.faceapi.nets.faceLandmark68Net.loadFromUri(modelUrl),
-        window.faceapi.nets.faceRecognitionNet.loadFromUri(modelUrl)
+        window.faceapi.nets.tinyFaceDetector.loadFromUri(baseUri),
+        window.faceapi.nets.faceLandmark68Net.loadFromUri(baseUri),
+        window.faceapi.nets.faceRecognitionNet.loadFromUri(baseUri)
       ]);
       modelsLoaded = true;
       return true;
@@ -78,7 +81,7 @@ window.RECAM_DETECTOR = (() => {
    */
   function matchDescriptor(descriptor, people = allowList, threshold = distanceThreshold) {
     if (!descriptor || !people || people.length === 0) {
-      return { isKnown: false, name: 'Unknown', distance: Infinity, personId: null };
+      return { isKnown: false, name: 'UNKNOWN', distance: Infinity, personId: null };
     }
 
     let bestDistance = Infinity;
@@ -113,7 +116,7 @@ window.RECAM_DETECTOR = (() => {
 
     return {
       isKnown: false,
-      name: 'Unknown',
+      name: 'UNKNOWN',
       distance: bestDistance,
       personId: null
     };
@@ -173,7 +176,7 @@ window.RECAM_DETECTOR = (() => {
       .withFaceLandmarks()
       .withFaceDescriptor();
 
-    if (!result) {
+    if (!result || !result.descriptor || result.descriptor.length !== 128) {
       throw new Error('No clear face found in photo. Try a well-lit front-facing photo.');
     }
 
@@ -252,7 +255,7 @@ window.RECAM_DETECTOR = (() => {
       const textColor = item.isKnown ? '#d1fae5' : '#fee2e2';
 
       const distSuffix = Number.isFinite(item.distance) ? ` (${item.distance.toFixed(2)})` : '';
-      const label = item.isKnown ? `${item.name}${distSuffix}` : 'Unknown';
+      const label = item.isKnown ? `${item.name}${distSuffix}` : 'UNKNOWN';
 
       ctx.save();
       ctx.fillStyle = fillTint;
@@ -307,31 +310,71 @@ window.RECAM_DETECTOR = (() => {
   }
 
   /**
+   * Copy the current video frame into a reusable downscaled canvas so old
+   * phones do not stall uploading full 1080p textures to WebGL every tick.
+   */
+  function captureVideoFrame(videoEl, maxDim = 480) {
+    const srcW = videoEl.videoWidth;
+    const srcH = videoEl.videoHeight;
+    const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+    const width = Math.max(1, Math.round(srcW * scale));
+    const height = Math.max(1, Math.round(srcH * scale));
+
+    if (!frameCanvas) {
+      frameCanvas = document.createElement('canvas');
+    }
+    if (frameCanvas.width !== width || frameCanvas.height !== height) {
+      frameCanvas.width = width;
+      frameCanvas.height = height;
+    }
+
+    const ctx = frameCanvas.getContext('2d');
+    ctx.drawImage(videoEl, 0, 0, width, height);
+    return {
+      canvas: frameCanvas,
+      scaleX: srcW / width,
+      scaleY: srcH / height
+    };
+  }
+
+  /**
    * Run a single detection + recognition pass against the live video element.
    */
-  async function detectOnce() {
-    if (!enabled || !modelsLoaded || isDetecting || !activeVideo || !activeCanvas) return;
-    if (activeVideo.paused || activeVideo.ended || activeVideo.readyState < 2) return;
-    if (!activeVideo.videoWidth || !activeVideo.videoHeight) return;
+  async function detectOnce(myRunId = runGeneration) {
+    if (!enabled || !modelsLoaded || isDetecting || !activeVideo || !activeCanvas) return 0;
+    if (!activeVideo.srcObject || activeVideo.paused || activeVideo.ended || activeVideo.readyState < 2) {
+      return 0;
+    }
+    if (!activeVideo.videoWidth || !activeVideo.videoHeight) return 0;
 
     isDetecting = true;
+    const startedAt = performance.now();
     try {
+      const { canvas: inputCanvas, scaleX, scaleY } = captureVideoFrame(activeVideo, 480);
       const options = new window.faceapi.TinyFaceDetectorOptions({
         inputSize: cfg.DETECTOR_INPUT_SIZE,
         scoreThreshold: cfg.DETECTOR_SCORE_THRESHOLD
       });
 
       const raw = await window.faceapi
-        .detectAllFaces(activeVideo, options)
+        .detectAllFaces(inputCanvas, options)
         .withFaceLandmarks()
         .withFaceDescriptors();
 
-      if (!enabled || !activeCanvas) return;
+      if (myRunId !== runGeneration || !enabled || !activeCanvas || !activeVideo || !activeVideo.srcObject) {
+        return 0;
+      }
 
       const results = raw.map((entry) => {
+        const b = entry.detection.box;
         const match = matchDescriptor(entry.descriptor);
         return {
-          box: entry.detection.box,
+          box: {
+            x: b.x * scaleX,
+            y: b.y * scaleY,
+            width: b.width * scaleX,
+            height: b.height * scaleY
+          },
           score: entry.detection.score,
           isKnown: match.isKnown,
           name: match.name,
@@ -346,13 +389,28 @@ window.RECAM_DETECTOR = (() => {
         activeCallbacks.onResult(results);
       }
     } catch (err) {
-      console.error('Face detection error:', err);
-      if (typeof activeCallbacks.onError === 'function') {
-        activeCallbacks.onError(err);
+      if (myRunId === runGeneration) {
+        console.error('Face detection error:', err);
+        if (typeof activeCallbacks.onError === 'function') {
+          activeCallbacks.onError(err);
+        }
       }
     } finally {
       isDetecting = false;
     }
+    return performance.now() - startedAt;
+  }
+
+  function scheduleNextTick(myRunId, lastDurationMs = 0) {
+    if (myRunId !== runGeneration || !enabled || !activeVideo || !activeCanvas) return;
+    // Give slow mobile CPUs breathing room between inference runs so UI never freezes.
+    const delay = Math.max(cfg.DETECT_INTERVAL_MS, Math.min(3500, Math.round(lastDurationMs * 0.6)));
+    loopTimerId = setTimeout(async () => {
+      loopTimerId = null;
+      if (myRunId !== runGeneration || !enabled) return;
+      const elapsed = await detectOnce(myRunId);
+      scheduleNextTick(myRunId, elapsed);
+    }, delay);
   }
 
   /**
@@ -369,17 +427,18 @@ window.RECAM_DETECTOR = (() => {
       return;
     }
 
-    detectOnce();
-    intervalId = setInterval(detectOnce, cfg.DETECT_INTERVAL_MS);
+    const myRunId = runGeneration;
+    detectOnce(myRunId).then((elapsed) => scheduleNextTick(myRunId, elapsed));
   }
 
   /**
    * Stop the detection loop and clear any drawn boxes.
    */
   function stop() {
-    if (intervalId) {
-      clearInterval(intervalId);
-      intervalId = null;
+    runGeneration += 1;
+    if (loopTimerId) {
+      clearTimeout(loopTimerId);
+      loopTimerId = null;
     }
     clearOverlay(activeCanvas);
   }

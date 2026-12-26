@@ -44,13 +44,26 @@ window.RECAM_STORAGE = (() => {
           }
         };
 
-        req.onsuccess = () => resolve(req.result);
+        req.onsuccess = () => {
+          const db = req.result;
+          // Reset cached handle if browser closes or upgrades the DB (e.g., mobile Safari backgrounding).
+          db.onversionchange = () => {
+            try { db.close(); } catch (_) {}
+            dbPromise = null;
+          };
+          db.onclose = () => {
+            dbPromise = null;
+          };
+          resolve(db);
+        };
         req.onerror = () => {
           console.warn('IndexedDB unavailable, falling back to localStorage.');
+          dbPromise = null;
           resolve(null);
         };
       } catch (err) {
         console.warn('IndexedDB open error:', err);
+        dbPromise = null;
         resolve(null);
       }
     });
@@ -58,11 +71,18 @@ window.RECAM_STORAGE = (() => {
     return dbPromise;
   }
 
+  function sanitizePeople(rows) {
+    if (!Array.isArray(rows)) return [];
+    return rows
+      .filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string' && Array.isArray(p.descriptors))
+      .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  }
+
   function readFallbackList() {
     try {
       const raw = localStorage.getItem(LS_ALLOWLIST_KEY);
       const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed : [];
+      return sanitizePeople(parsed);
     } catch (_) {
       return [];
     }
@@ -72,7 +92,11 @@ window.RECAM_STORAGE = (() => {
     try {
       localStorage.setItem(LS_ALLOWLIST_KEY, JSON.stringify(list));
     } catch (err) {
-      console.warn('localStorage allowlist write failed:', err);
+      throw new Error(
+        err && err.name === 'QuotaExceededError'
+          ? 'Browser storage is full. Delete an old person or use fewer photos.'
+          : 'Could not persist Allow List in browser storage.'
+      );
     }
   }
 
@@ -100,12 +124,11 @@ window.RECAM_STORAGE = (() => {
         const store = tx.objectStore(STORE_ALLOWLIST);
         const req = store.getAll();
         req.onsuccess = () => {
-          const rows = Array.isArray(req.result) ? req.result : [];
-          rows.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-          resolve(rows);
+          resolve(sanitizePeople(req.result));
         };
         req.onerror = () => resolve(readFallbackList());
       } catch (_) {
+        dbPromise = null;
         resolve(readFallbackList());
       }
     });
@@ -121,11 +144,19 @@ window.RECAM_STORAGE = (() => {
       throw new Error('At least one valid face descriptor is required.');
     }
 
+    const cleanDescriptors = descriptors
+      .map((d) => Array.from(d || []))
+      .filter((arr) => arr.length === 128 && arr.every((n) => Number.isFinite(n)));
+
+    if (cleanDescriptors.length === 0) {
+      throw new Error('Could not extract a valid 128-value face descriptor.');
+    }
+
     const record = {
       id: id || createId(),
       name: cleanName,
       // Convert Float32Array descriptors into plain arrays for structured storage/JSON safety.
-      descriptors: descriptors.map((d) => Array.from(d)),
+      descriptors: cleanDescriptors,
       photoThumbs: photoThumbs.slice(0, cfg.MAX_PHOTOS_PER_PERSON),
       createdAt: Date.now()
     };
@@ -142,11 +173,21 @@ window.RECAM_STORAGE = (() => {
       try {
         const tx = db.transaction(STORE_ALLOWLIST, 'readwrite');
         const store = tx.objectStore(STORE_ALLOWLIST);
-        const req = store.put(record);
-        req.onsuccess = () => resolve(record);
-        req.onerror = () => reject(req.error || new Error('Failed to save person.'));
+        store.put(record);
+        // Resolve on tx.oncomplete so data is committed to disk before returning.
+        tx.oncomplete = () => resolve(record);
+        tx.onerror = () => reject(tx.error || new Error('Failed to save person.'));
+        tx.onabort = () => reject(tx.error || new Error('Save transaction aborted.'));
       } catch (err) {
-        reject(err);
+        dbPromise = null;
+        try {
+          const list = readFallbackList().filter((p) => p.id !== record.id);
+          list.push(record);
+          writeFallbackList(list);
+          resolve(record);
+        } catch (fallbackErr) {
+          reject(fallbackErr || err);
+        }
       }
     });
   }
@@ -166,11 +207,19 @@ window.RECAM_STORAGE = (() => {
       try {
         const tx = db.transaction(STORE_ALLOWLIST, 'readwrite');
         const store = tx.objectStore(STORE_ALLOWLIST);
-        const req = store.delete(id);
-        req.onsuccess = () => resolve(true);
-        req.onerror = () => reject(req.error || new Error('Failed to delete person.'));
+        store.delete(id);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error || new Error('Failed to delete person.'));
+        tx.onabort = () => reject(tx.error || new Error('Delete transaction aborted.'));
       } catch (err) {
-        reject(err);
+        dbPromise = null;
+        try {
+          const next = readFallbackList().filter((p) => p.id !== id);
+          writeFallbackList(next);
+          resolve(true);
+        } catch (fallbackErr) {
+          reject(fallbackErr || err);
+        }
       }
     });
   }
