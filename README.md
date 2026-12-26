@@ -43,6 +43,11 @@ Turn any old smartphone into a smart, privacy-first CCTV camera using only a web
 - **Smart alerts with 30s cooldown:** Allowed faces draw **green** boxes with no alarm. Known faces outside allowed hours draw **amber/red `OUTSIDE HOURS`** boxes, and unrecognized faces draw **red `UNKNOWN`** boxes — triggering the WebAudio siren + vibration + banner (Mute/Unmute & Silence/Dismiss) and Telegram JPEG snapshot alert.
 - **Security by design:** `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` live strictly in server `process.env`; `.env` files are excluded by `.gitignore`. `api/alert.js` validates `POST`, payload size, `eventType` allow-list, and JPEG magic bytes (`FF D8 FF`).
 - **Stale-cache safe PWA:** `sw.js` caches only `manifest.json` and SVG icons — `/api/`, HTML, JS, CSS, and `/models/` always hit the network cleanly.
+- **Phase 5 — Time-based Allow List:** Toggle **"Always allowed (24/7)"** or set `Allowed From` / `Allowed Until` (including overnight windows like `22:00`–`06:00`), editable inline without re-uploading photos.
+- **Phase 6 — Hindi Voice Alert, Phone Health Guard & Impact Counter:**
+  - **Hindi Voice Alert (`hi-IN`):** Speaks a Hindi warning via Web Speech API for `UNKNOWN` and `OUTSIDE HOURS` events (toggleable, respects Mute & 30s cooldown, graceful fallback).
+  - **Battery Health Guard:** Live `navigator.getBattery()` readout + low-battery (`<20%` unplugged) warning banner on camera & viewer (with fallback if unsupported).
+  - **Impact Counter:** Tracks hardware cost saved (`₹8,000 vs ₹0`), old phones reused, and estimated e-waste prevented (`~180g` per phone).
 
 ---
 

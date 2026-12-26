@@ -7,7 +7,7 @@
   <title>ReCam Viewer Dashboard</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./css/styles.css?v=9" />
+  <link rel="stylesheet" href="./css/styles.css?v=10" />
 </head>
 <body>
   <main class="container stack">
@@ -132,6 +132,10 @@
           <div class="meta-label">Alarm Cooldown</div>
           <div id="cooldownStat" class="meta-value">Ready</div>
         </div>
+        <div class="meta-item">
+          <div class="meta-label">Camera Battery</div>
+          <div id="cameraBatteryStat" class="meta-value">Waiting&hellip;</div>
+        </div>
       </div>
     </section>
 
@@ -242,6 +246,9 @@
         <button id="alarmToggleBtnSettings" class="btn btn-active" type="button">
           🔔 Alarm Sound: ON
         </button>
+        <button id="hindiVoiceToggleBtn" class="btn btn-active" type="button">
+          🗣️ Hindi Voice Alert: ON
+        </button>
         <button id="testAlarmBtn" class="btn btn-secondary" type="button">
           🔊 Test Siren Alarm
         </button>
@@ -282,6 +289,28 @@
       </div>
     </section>
 
+    <!-- Impact Counter Card -->
+    <section class="card impact-card" aria-label="ReCam Impact Counter">
+      <div class="card-title" style="margin-bottom: 10px;">Impact Counter</div>
+      <div class="impact-grid">
+        <div class="impact-item">
+          <div class="meta-label">Hardware Cost Saved</div>
+          <div id="impactCostSaved" class="impact-value">₹8,000 vs ₹0</div>
+          <div class="small muted">Traditional CCTV vs ReCam</div>
+        </div>
+        <div class="impact-item">
+          <div class="meta-label">Old Phones Reused</div>
+          <div id="impactPhonesCount" class="impact-value">1</div>
+          <div id="impactPhonesNote" class="small muted">1 active e-waste phone reused</div>
+        </div>
+        <div class="impact-item">
+          <div class="meta-label">Estimated E-Waste Prevented</div>
+          <div id="impactEwaste" class="impact-value">~180g</div>
+          <div class="small muted">~180g per smartphone reused</div>
+        </div>
+      </div>
+    </section>
+
     <div class="privacy-note">
       <strong>Privacy Note:</strong> Video is peer-to-peer and encrypted by WebRTC.
       Face models load locally from <code>/models</code>, and all face descriptors stay inside
@@ -295,9 +324,9 @@
   <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
   <script src="./js/config.js?v=9"></script>
   <script src="./js/ui.js?v=8"></script>
-  <script src="./js/storage.js?v=9"></script>
-  <script src="./js/alerts.js?v=9"></script>
+  <script src="./js/storage.js?v=10"></script>
+  <script src="./js/alerts.js?v=10"></script>
   <script src="./js/detector.js?v=9"></script>
-  <script src="./js/viewer.js?v=9"></script>
+  <script src="./js/viewer.js?v=10"></script>
 </body>
 </html>

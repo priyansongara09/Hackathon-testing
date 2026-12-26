@@ -18,6 +18,7 @@
   const videoPlaceholder = document.getElementById('videoPlaceholder');
   const cameraStatusEl = document.getElementById('cameraStatus');
   const insecureBanner = document.getElementById('insecureBanner');
+  const batteryBanner = document.getElementById('batteryBanner');
   const errorBanner = document.getElementById('errorBanner');
   const pairingCodeEl = document.getElementById('pairingCode');
   const qrBox = document.getElementById('qrBox');
@@ -26,6 +27,7 @@
   const wakeLockStatusEl = document.getElementById('wakeLockStatus');
   const audioStatusEl = document.getElementById('audioStatus');
   const peerStatusEl = document.getElementById('peerStatus');
+  const batteryStatusEl = document.getElementById('batteryStatus');
 
   const flipBtn = document.getElementById('flipBtn');
   const toggleStreamBtn = document.getElementById('toggleStreamBtn');
@@ -40,6 +42,7 @@
   let manualStop = false;
   let isSwitchingCamera = false;
   let wakeLock = null;
+  let batteryInfo = null; // { supported, levelPct, charging, low }
 
   let pairingCode = loadOrCreatePairingCode();
   let peer = null;
@@ -118,6 +121,69 @@
       });
     } else {
       qrBox.textContent = 'QR unavailable offline. Use the pairing code.';
+    }
+  }
+
+  // ---------- Phone Health Guard (Battery Status API) ----------
+
+  function broadcastBatteryStatus(targetConn = null) {
+    if (!batteryInfo) return;
+    const payload = { type: 'camera-battery', ...batteryInfo };
+    if (targetConn && targetConn.open) {
+      try { targetConn.send(payload); } catch (_) {}
+      return;
+    }
+    viewers.forEach(({ conn }) => {
+      if (!conn || !conn.open) return;
+      try { conn.send(payload); } catch (_) {}
+    });
+  }
+
+  function updateBatteryUI(battery) {
+    const levelPct = Math.round((battery.level || 0) * 100);
+    const charging = Boolean(battery.charging);
+    const low = levelPct < 20 && !charging;
+    batteryInfo = { supported: true, levelPct, charging, low };
+
+    if (batteryStatusEl) {
+      batteryStatusEl.textContent = charging
+        ? `${levelPct}% (Charging)`
+        : low
+          ? `${levelPct}% (Low!)`
+          : `${levelPct}% (Battery)`;
+    }
+
+    if (batteryBanner) {
+      if (low) {
+        batteryBanner.textContent = `Low battery (${levelPct}%) — plug this camera phone into a charger so the stream stays online.`;
+        batteryBanner.classList.remove('hidden');
+      } else {
+        batteryBanner.classList.add('hidden');
+      }
+    }
+
+    broadcastBatteryStatus();
+  }
+
+  async function initBatteryGuard() {
+    if (!('getBattery' in navigator) || typeof navigator.getBattery !== 'function') {
+      batteryInfo = { supported: false, levelPct: null, charging: null, low: false };
+      if (batteryStatusEl) {
+        batteryStatusEl.textContent = 'Battery API unavailable on this browser';
+      }
+      return;
+    }
+
+    try {
+      const battery = await navigator.getBattery();
+      updateBatteryUI(battery);
+      battery.addEventListener('levelchange', () => updateBatteryUI(battery));
+      battery.addEventListener('chargingchange', () => updateBatteryUI(battery));
+    } catch (_) {
+      batteryInfo = { supported: false, levelPct: null, charging: null, low: false };
+      if (batteryStatusEl) {
+        batteryStatusEl.textContent = 'Battery API unavailable on this browser';
+      }
     }
   }
 
@@ -490,6 +556,7 @@
           });
         } catch (_) {}
 
+        broadcastBatteryStatus(conn);
         callViewer(viewerId);
       });
 
@@ -619,5 +686,6 @@
   }
 
   renderPairingUI();
+  initBatteryGuard();
   startCamera();
 })();

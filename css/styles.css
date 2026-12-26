@@ -1076,3 +1076,31 @@ input {
   color: var(--text-dim);
   flex-shrink: 0;
 }
+
+/* ---------- Phase 6 Impact Counter ---------- */
+
+.impact-card {
+  border-color: rgba(16, 185, 129, 0.28);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.08), rgba(34, 211, 238, 0.05)), var(--bg-card);
+}
+
+.impact-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}
+
+.impact-item {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+}
+
+.impact-value {
+  font-size: 1.35rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--success);
+  margin: 2px 0;
+}

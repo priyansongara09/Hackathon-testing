@@ -7,7 +7,7 @@
   <title>ReCam Camera Node</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./css/styles.css?v=9" />
+  <link rel="stylesheet" href="./css/styles.css?v=10" />
 </head>
 <body>
   <main class="container container-narrow stack">
@@ -28,6 +28,9 @@
       <strong>HTTPS Required:</strong> Mobile browsers block camera access on insecure HTTP or
       <code>file://</code>. Deploy to Vercel (HTTPS) or use <code>http://localhost</code> for testing.
     </div>
+
+    <!-- Subtle low-battery warning banner (Phone Health Guard) -->
+    <div id="batteryBanner" class="banner banner-warn hidden" role="status"></div>
 
     <!-- Dynamic error banner (permission denied, PeerJS error, etc.) -->
     <div id="errorBanner" class="banner banner-error hidden" role="alert"></div>
@@ -98,6 +101,10 @@
         <div class="meta-label">Connection</div>
         <div id="peerStatus" class="meta-value">Initializing&hellip;</div>
       </div>
+      <div class="meta-item">
+        <div class="meta-label">Battery Health</div>
+        <div id="batteryStatus" class="meta-value">Checking&hellip;</div>
+      </div>
     </section>
 
     <div class="privacy-note">
@@ -112,6 +119,6 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script src="./js/config.js?v=9"></script>
   <script src="./js/ui.js?v=8"></script>
-  <script src="./js/camera.js?v=5"></script>
+  <script src="./js/camera.js?v=10"></script>
 </body>
 </html>

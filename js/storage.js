@@ -18,11 +18,13 @@ window.RECAM_STORAGE = (() => {
   const STORE_ALLOWLIST = 'allowlist';
   const LS_ALLOWLIST_KEY = 'recam_allowlist_fallback';
   const LS_SETTINGS_KEY = 'recam_settings';
+  const LS_REUSED_CODES_KEY = 'recam_reused_codes';
 
   const DEFAULT_SETTINGS = {
     distanceThreshold: cfg.DEFAULT_DISTANCE_THRESHOLD,
     alarmEnabled: true,
-    telegramEnabled: true
+    telegramEnabled: true,
+    hindiVoiceEnabled: true
   };
 
   let dbPromise = null;
@@ -334,7 +336,11 @@ window.RECAM_STORAGE = (() => {
         telegramEnabled:
           typeof parsed.telegramEnabled === 'boolean'
             ? parsed.telegramEnabled
-            : DEFAULT_SETTINGS.telegramEnabled
+            : DEFAULT_SETTINGS.telegramEnabled,
+        hindiVoiceEnabled:
+          typeof parsed.hindiVoiceEnabled === 'boolean'
+            ? parsed.hindiVoiceEnabled
+            : DEFAULT_SETTINGS.hindiVoiceEnabled
       };
     } catch (_) {
       return { ...DEFAULT_SETTINGS };
@@ -354,6 +360,37 @@ window.RECAM_STORAGE = (() => {
     return next;
   }
 
+  /**
+   * Track unique paired camera codes locally so the Impact Counter reflects
+   * how many old smartphones have been reused (minimum 1).
+   */
+  function getReusedPhonesCount() {
+    try {
+      const raw = localStorage.getItem(LS_REUSED_CODES_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.length;
+      }
+    } catch (_) {}
+    return 1;
+  }
+
+  function recordReusedPhone(code) {
+    const clean = cfg.normalizeCode ? cfg.normalizeCode(code) : String(code || '').trim().toUpperCase();
+    if (!clean) return getReusedPhonesCount();
+    try {
+      const raw = localStorage.getItem(LS_REUSED_CODES_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      const set = new Set(Array.isArray(parsed) ? parsed : []);
+      set.add(clean);
+      const list = Array.from(set).slice(-50);
+      localStorage.setItem(LS_REUSED_CODES_KEY, JSON.stringify(list));
+      return list.length;
+    } catch (_) {
+      return 1;
+    }
+  }
+
   return {
     getPeople,
     savePerson,
@@ -361,6 +398,8 @@ window.RECAM_STORAGE = (() => {
     deletePerson,
     getSettings,
     saveSettings,
+    getReusedPhonesCount,
+    recordReusedPhone,
     DEFAULT_SETTINGS
   };
 })();

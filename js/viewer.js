@@ -59,6 +59,12 @@
   const allowListCountStat = document.getElementById('allowListCountStat');
   const thresholdStat = document.getElementById('thresholdStat');
   const cooldownStat = document.getElementById('cooldownStat');
+  const cameraBatteryStat = document.getElementById('cameraBatteryStat');
+  const impactCostSaved = document.getElementById('impactCostSaved');
+  const impactPhonesCount = document.getElementById('impactPhonesCount');
+  const impactPhonesNote = document.getElementById('impactPhonesNote');
+  const impactEwaste = document.getElementById('impactEwaste');
+  const hindiVoiceToggleBtn = document.getElementById('hindiVoiceToggleBtn');
 
   // DOM — Allow List
   const modelsReadyBadge = document.getElementById('modelsReadyBadge');
@@ -192,6 +198,45 @@
     alarmToggleBtn.className = on ? 'btn btn-active' : 'btn btn-secondary';
     alarmToggleBtnSettings.textContent = on ? '🔔 Alarm Sound: ON' : '🔕 Alarm Sound: OFF';
     alarmToggleBtnSettings.className = on ? 'btn btn-active' : 'btn btn-secondary';
+    updateHindiVoiceButton();
+  }
+
+  function updateHindiVoiceButton() {
+    if (!hindiVoiceToggleBtn) return;
+    const on = Boolean(settings.hindiVoiceEnabled);
+    hindiVoiceToggleBtn.textContent = on ? '🗣️ Hindi Voice Alert: ON' : '🗣️ Hindi Voice Alert: OFF';
+    hindiVoiceToggleBtn.className = on ? 'btn btn-active' : 'btn btn-secondary';
+  }
+
+  function updateImpactUI() {
+    const count = storage.getReusedPhonesCount ? storage.getReusedPhonesCount() : 1;
+    const cost = (count * 8000).toLocaleString('en-IN');
+    const ewaste = count * 180;
+    if (impactCostSaved) impactCostSaved.textContent = `₹${cost} vs ₹0`;
+    if (impactPhonesCount) impactPhonesCount.textContent = String(count);
+    if (impactPhonesNote) {
+      impactPhonesNote.textContent =
+        count === 1
+          ? '1 active e-waste phone reused'
+          : `${count} e-waste phones reused`;
+    }
+    if (impactEwaste) impactEwaste.textContent = `~${ewaste}g`;
+  }
+
+  function updateCameraBatteryUI(info) {
+    if (!cameraBatteryStat) return;
+    if (!info || info.supported === false) {
+      cameraBatteryStat.textContent = 'Unavailable';
+      return;
+    }
+    cameraBatteryStat.textContent = info.charging
+      ? `${info.levelPct}% (Charging)`
+      : info.low
+        ? `${info.levelPct}% (Low!)`
+        : `${info.levelPct}%`;
+    if (info.low) {
+      ui.showToast(`Camera battery low (${info.levelPct}%) — plug in charger`, 'error', 4200);
+    }
   }
 
   function updateThresholdUI() {
@@ -556,10 +601,16 @@
 
         if (unknownFaces.length > 0) {
           addLogLine(`UNKNOWN person detected — ${soundNote}`, 'unknown');
+          if (settings.alarmEnabled && settings.hindiVoiceEnabled) {
+            alerts.speakHindiAlert('unknown', { delayMs: 1950 });
+          }
           dispatchUnknownTelegramAlert(unknownFaces.length);
         } else {
           const names = [...new Set(outsideFaces.map((f) => f.name))];
           addLogLine(`OUTSIDE HOURS: ${names.join(', ')} — ${soundNote}`, 'outside');
+          if (settings.alarmEnabled && settings.hindiVoiceEnabled) {
+            alerts.speakHindiAlert('outside_hours', { delayMs: 1950 });
+          }
           dispatchOutsideHoursTelegramAlert(names);
         }
       }
@@ -746,6 +797,8 @@
         } else if (msg?.type === 'camera-ready') {
           muteBtn.disabled = false;
           updateMuteButton();
+        } else if (msg?.type === 'camera-battery') {
+          updateCameraBatteryUI(msg);
         }
       });
 
@@ -804,6 +857,10 @@
         streamPlaceholder.classList.add('hidden');
         ui.setStatus(viewerStatusEl, 'streaming', 'Live');
         feedBadge.textContent = 'Live';
+        if (storage.recordReusedPhone) {
+          storage.recordReusedPhone(clean);
+          updateImpactUI();
+        }
         addLogLine(`Connected to camera ${cfg.formatCode(clean)}`, 'info');
         ui.showToast('Live feed connected', 'success');
 
@@ -960,6 +1017,19 @@
     updateTelegramUI();
     ui.showToast(settings.telegramEnabled ? 'Telegram alerts enabled' : 'Telegram alerts paused', 'info');
   }
+  function toggleHindiVoice() {
+    alerts.unlockAudio();
+    settings = storage.saveSettings({ hindiVoiceEnabled: !settings.hindiVoiceEnabled });
+    if (!settings.hindiVoiceEnabled && alerts.stopSpeech) {
+      alerts.stopSpeech();
+    }
+    updateHindiVoiceButton();
+    ui.showToast(
+      settings.hindiVoiceEnabled ? 'Hindi voice alerts ON' : 'Hindi voice alerts OFF',
+      'info'
+    );
+  }
+
   function toggleAlarm() {
     alerts.unlockAudio();
     settings = storage.saveSettings({ alarmEnabled: !settings.alarmEnabled });
@@ -1007,6 +1077,9 @@
 
   alarmToggleBtn.addEventListener('click', toggleAlarm);
   alarmToggleBtnSettings.addEventListener('click', toggleAlarm);
+  if (hindiVoiceToggleBtn) {
+    hindiVoiceToggleBtn.addEventListener('click', toggleHindiVoice);
+  }
 
   if (telegramToggleBtn) {
     telegramToggleBtn.addEventListener('click', toggleTelegram);
@@ -1137,6 +1210,7 @@
     updateThresholdUI();
     updateDetectionButton();
     updateCooldownUI();
+    updateImpactUI();
     syncAddScheduleVisibility();
 
     // Load saved allow list from IndexedDB / localStorage fallback.

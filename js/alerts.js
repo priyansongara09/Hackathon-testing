@@ -19,10 +19,16 @@ window.RECAM_ALERTS = (() => {
   const MAX_SNAPSHOT_WIDTH = 640; // Keeps JPEG small (~30–70 KB) and uploads fast
   const JPEG_QUALITY = 0.72;
 
+  const HINDI_PHRASES = {
+    unknown: 'सावधान! अज्ञात व्यक्ति देखा गया है।',
+    outside_hours: 'चेतावनी! अनुमति समय के बाहर व्यक्ति देखा गया है।'
+  };
+
   let audioCtx = null;
   let activeStopTimer = null;
   let activeOsc = null;
   let activeSweepTimer = null;
+  let pendingSpeechTimer = null;
   let lastAlarmAt = 0;
   let isSendingTelegram = false;
 
@@ -48,9 +54,71 @@ window.RECAM_ALERTS = (() => {
   }
 
   /**
-   * Stop any currently playing alarm siren immediately.
+   * Cancel any queued or active Hindi voice alert.
+   */
+  function stopSpeech() {
+    if (pendingSpeechTimer) {
+      clearTimeout(pendingSpeechTimer);
+      pendingSpeechTimer = null;
+    }
+    if (typeof window !== 'undefined' && window.speechSynthesis && typeof window.speechSynthesis.cancel === 'function') {
+      try {
+        window.speechSynthesis.cancel();
+      } catch (_) {}
+    }
+  }
+
+  /**
+   * Speak a Hindi (hi-IN) alert using Web Speech API, falling back gracefully
+   * if speechSynthesis or a Hindi voice pack is unavailable on the device.
+   */
+  function speakHindiAlert(eventType = 'unknown', { delayMs = 0 } = {}) {
+    const phrase = HINDI_PHRASES[eventType] || HINDI_PHRASES.unknown;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof window.SpeechSynthesisUtterance !== 'function') {
+      return { ok: false, reason: 'unsupported', text: phrase };
+    }
+
+    stopSpeech();
+
+    const speakNow = () => {
+      pendingSpeechTimer = null;
+      try {
+        const synth = window.speechSynthesis;
+        const utterance = new window.SpeechSynthesisUtterance(phrase);
+        utterance.lang = 'hi-IN';
+        utterance.rate = 0.95;
+        utterance.pitch = 1.0;
+
+        // Prefer an installed hi-IN (or hi-*) voice when the browser exposes one.
+        const voices = typeof synth.getVoices === 'function' ? synth.getVoices() : [];
+        const hindiVoice =
+          voices.find((v) => v.lang && v.lang.toLowerCase() === 'hi-in') ||
+          voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('hi'));
+        if (hindiVoice) {
+          utterance.voice = hindiVoice;
+        }
+
+        synth.cancel();
+        synth.speak(utterance);
+      } catch (_) {
+        // Never crash live detection if a mobile browser blocks TTS.
+      }
+    };
+
+    if (delayMs > 0) {
+      pendingSpeechTimer = setTimeout(speakNow, delayMs);
+    } else {
+      speakNow();
+    }
+
+    return { ok: true, text: phrase, lang: 'hi-IN' };
+  }
+
+  /**
+   * Stop any currently playing alarm siren and Hindi speech immediately.
    */
   function stopAlarm() {
+    stopSpeech();
     if (activeSweepTimer) {
       clearInterval(activeSweepTimer);
       activeSweepTimer = null;
@@ -328,6 +396,9 @@ window.RECAM_ALERTS = (() => {
     unlockAudio,
     playSiren,
     stopAlarm,
+    stopSpeech,
+    speakHindiAlert,
+    HINDI_PHRASES,
     triggerUnknownAlarm,
     getCooldownRemainingMs,
     resetCooldown,
