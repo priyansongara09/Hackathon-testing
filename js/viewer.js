@@ -25,6 +25,7 @@
   const insecureBanner = document.getElementById('insecureBanner');
   const errorBanner = document.getElementById('errorBanner');
   const unknownAlertBanner = document.getElementById('unknownAlertBanner');
+  const unknownAlertTitle = document.getElementById('unknownAlertTitle');
   const unknownAlertDetail = document.getElementById('unknownAlertDetail');
   const dismissAlertBtn = document.getElementById('dismissAlertBtn');
 
@@ -64,6 +65,10 @@
   const allowListForm = document.getElementById('allowListForm');
   const personNameInput = document.getElementById('personNameInput');
   const personPhotosInput = document.getElementById('personPhotosInput');
+  const alwaysAllowedInput = document.getElementById('alwaysAllowedInput');
+  const scheduleFields = document.getElementById('scheduleFields');
+  const allowedFromInput = document.getElementById('allowedFromInput');
+  const allowedUntilInput = document.getElementById('allowedUntilInput');
   const addPersonBtn = document.getElementById('addPersonBtn');
   const enrollStatus = document.getElementById('enrollStatus');
   const allowListContainer = document.getElementById('allowListContainer');
@@ -93,6 +98,7 @@
   let reconnectTimer = null;
   let connectTimeoutTimer = null;
   let cooldownInterval = null;
+  let editingPersonId = null;
   let logInitialized = false;
   const lastKnownLogAt = new Map(); // Avoid flooding log every second for the same known person
 
@@ -208,6 +214,11 @@
 
   // ---------- Allow List Rendering & Enrollment ----------
 
+  function syncAddScheduleVisibility() {
+    if (!alwaysAllowedInput || !scheduleFields) return;
+    scheduleFields.classList.toggle('hidden', alwaysAllowedInput.checked);
+  }
+
   function renderAllowList() {
     allowListContainer.innerHTML = '';
     allowListCountStat.textContent = `${allowList.length} ${allowList.length === 1 ? 'person' : 'people'}`;
@@ -215,13 +226,17 @@
 
     allowList.forEach((person) => {
       const card = document.createElement('div');
-      card.className = 'person-card';
+      card.className = 'person-card person-card-stack';
+
+      const topRow = document.createElement('div');
+      topRow.className = 'person-card-row';
 
       const info = document.createElement('div');
       info.className = 'person-info';
 
+      const isAllowedNow = cfg.isPersonAllowedAt ? cfg.isPersonAllowedAt(person) : true;
       const img = document.createElement('img');
-      img.className = 'person-avatar';
+      img.className = 'person-avatar' + (isAllowedNow ? '' : ' person-avatar-outside');
       img.alt = person.name;
       img.src = (person.photoThumbs && person.photoThumbs[0]) || './icons/icon.svg';
 
@@ -237,8 +252,25 @@
       const count = (person.descriptors || []).length;
       metaEl.textContent = `${count} face photo${count === 1 ? '' : 's'} saved`;
 
-      textWrap.append(nameEl, metaEl);
+      const schedBadge = document.createElement('div');
+      schedBadge.className = 'schedule-badge ' + (isAllowedNow ? 'schedule-badge-ok' : 'schedule-badge-outside');
+      const schedLabel = cfg.formatScheduleLabel ? cfg.formatScheduleLabel(person) : 'Always allowed';
+      schedBadge.textContent = isAllowedNow ? schedLabel : `${schedLabel} • Outside now`;
+
+      textWrap.append(nameEl, metaEl, schedBadge);
       info.append(img, textWrap);
+
+      const actions = document.createElement('div');
+      actions.className = 'person-actions';
+
+      const editBtn = document.createElement('button');
+      editBtn.className = 'btn btn-secondary btn-sm';
+      editBtn.type = 'button';
+      editBtn.textContent = editingPersonId === person.id ? 'Close' : 'Edit';
+      editBtn.addEventListener('click', () => {
+        editingPersonId = editingPersonId === person.id ? null : person.id;
+        renderAllowList();
+      });
 
       const delBtn = document.createElement('button');
       delBtn.className = 'btn btn-danger btn-sm';
@@ -247,6 +279,7 @@
       delBtn.addEventListener('click', async () => {
         try {
           await storage.deletePerson(person.id);
+          if (editingPersonId === person.id) editingPersonId = null;
           allowList = await storage.getPeople();
           detector.setAllowList(allowList);
           renderAllowList();
@@ -257,7 +290,99 @@
         }
       });
 
-      card.append(info, delBtn);
+      actions.append(editBtn, delBtn);
+      topRow.append(info, actions);
+      card.append(topRow);
+
+      // Inline schedule editor for updating existing person without re-uploading photos.
+      if (editingPersonId === person.id) {
+        const editPanel = document.createElement('div');
+        editPanel.className = 'person-edit-panel';
+
+        const toggleLabel = document.createElement('label');
+        toggleLabel.className = 'schedule-toggle';
+        const toggleCheck = document.createElement('input');
+        toggleCheck.type = 'checkbox';
+        toggleCheck.checked = person.alwaysAllowed !== false;
+        const toggleText = document.createElement('span');
+        toggleText.textContent = 'Always allowed (24/7)';
+        toggleLabel.append(toggleCheck, toggleText);
+
+        const timeGrid = document.createElement('div');
+        timeGrid.className = 'time-grid';
+        timeGrid.classList.toggle('hidden', toggleCheck.checked);
+
+        const fromWrap = document.createElement('div');
+        const fromLabel = document.createElement('label');
+        fromLabel.className = 'field-label';
+        fromLabel.textContent = 'Allowed From (24h)';
+        const fromInput = document.createElement('input');
+        fromInput.className = 'time-input';
+        fromInput.type = 'time';
+        fromInput.value = person.allowedFrom || '09:00';
+        fromWrap.append(fromLabel, fromInput);
+
+        const untilWrap = document.createElement('div');
+        const untilLabel = document.createElement('label');
+        untilLabel.className = 'field-label';
+        untilLabel.textContent = 'Allowed Until (24h)';
+        const untilInput = document.createElement('input');
+        untilInput.className = 'time-input';
+        untilInput.type = 'time';
+        untilInput.value = person.allowedUntil || '18:00';
+        untilWrap.append(untilLabel, untilInput);
+
+        timeGrid.append(fromWrap, untilWrap);
+
+        toggleCheck.addEventListener('change', () => {
+          timeGrid.classList.toggle('hidden', toggleCheck.checked);
+        });
+
+        const btnRow = document.createElement('div');
+        btnRow.className = 'person-actions';
+
+        const saveBtn = document.createElement('button');
+        saveBtn.className = 'btn btn-primary btn-sm';
+        saveBtn.type = 'button';
+        saveBtn.textContent = 'Save Schedule';
+        saveBtn.addEventListener('click', async () => {
+          const always = toggleCheck.checked;
+          const fromVal = fromInput.value.trim();
+          const untilVal = untilInput.value.trim();
+          if (!always && (cfg.parseTimeToMinutes(fromVal) === null || cfg.parseTimeToMinutes(untilVal) === null)) {
+            ui.showToast('Enter valid From & Until times (HH:MM)', 'error');
+            return;
+          }
+          try {
+            await storage.updatePerson(person.id, {
+              alwaysAllowed: always,
+              allowedFrom: always ? '' : fromVal,
+              allowedUntil: always ? '' : untilVal
+            });
+            editingPersonId = null;
+            allowList = await storage.getPeople();
+            detector.setAllowList(allowList);
+            renderAllowList();
+            ui.showToast(`Updated schedule for ${person.name}`, 'success');
+          } catch (_) {
+            ui.showToast('Could not save schedule', 'error');
+          }
+        });
+
+        const cancelBtn = document.createElement('button');
+        cancelBtn.className = 'btn btn-secondary btn-sm';
+        cancelBtn.type = 'button';
+        cancelBtn.textContent = 'Cancel';
+        cancelBtn.addEventListener('click', () => {
+          editingPersonId = null;
+          renderAllowList();
+        });
+
+        btnRow.append(saveBtn, cancelBtn);
+        editPanel.append(toggleLabel, timeGrid, btnRow);
+        card.append(editPanel);
+      }
+
       allowListContainer.append(card);
     });
   }
@@ -306,6 +431,14 @@
       return;
     }
 
+    const alwaysAllowed = alwaysAllowedInput ? alwaysAllowedInput.checked : true;
+    const allowedFrom = allowedFromInput ? allowedFromInput.value.trim() : '';
+    const allowedUntil = allowedUntilInput ? allowedUntilInput.value.trim() : '';
+    if (!alwaysAllowed && (cfg.parseTimeToMinutes(allowedFrom) === null || cfg.parseTimeToMinutes(allowedUntil) === null)) {
+      showEnrollStatus('Please choose valid Allowed From and Allowed Until times (HH:MM).', 'error');
+      return;
+    }
+
     addPersonBtn.disabled = true;
     const descriptors = [];
     const thumbs = [];
@@ -336,20 +469,30 @@
         return;
       }
 
-      await storage.savePerson({ name, descriptors, photoThumbs: thumbs });
+      await storage.savePerson({
+        name,
+        descriptors,
+        photoThumbs: thumbs,
+        alwaysAllowed,
+        allowedFrom: alwaysAllowed ? '' : allowedFrom,
+        allowedUntil: alwaysAllowed ? '' : allowedUntil
+      });
       allowList = await storage.getPeople();
       detector.setAllowList(allowList);
       renderAllowList();
 
       personNameInput.value = '';
       personPhotosInput.value = '';
+      if (alwaysAllowedInput) alwaysAllowedInput.checked = true;
+      syncAddScheduleVisibility();
 
+      const schedText = alwaysAllowed ? 'Always allowed' : `Allowed ${allowedFrom}–${allowedUntil}`;
       const note =
         skipped > 0
-          ? `Saved "${name}" with ${descriptors.length} photo(s) (${skipped} skipped — no clear face).`
-          : `Saved "${name}" with ${descriptors.length} face photo(s)!`;
+          ? `Saved "${name}" (${schedText}) with ${descriptors.length} photo(s) (${skipped} skipped — no clear face).`
+          : `Saved "${name}" (${schedText}) with ${descriptors.length} face photo(s)!`;
       showEnrollStatus(note, 'success');
-      addLogLine(`Added "${name}" to Allow List (${descriptors.length} photos)`, 'known');
+      addLogLine(`Added "${name}" (${schedText}) to Allow List`, 'known');
       ui.showToast(`Added ${name} to Allow List`, 'success');
     } catch (err) {
       console.error('Allow list enrollment error:', err);
@@ -375,34 +518,50 @@
   }
 
   function handleDetectionResults(results) {
-    const hasUnknown = results.some((r) => !r.isKnown);
-    const allKnown = results.length > 0 && !hasUnknown;
-    updateFaceCountUI(results.length, hasUnknown, allKnown);
+    const unknownFaces = results.filter((r) => !r.isKnown);
+    const outsideFaces = results.filter((r) => r.isKnown && r.isAllowedNow === false);
+    const allowedFaces = results.filter((r) => r.isKnown && r.isAllowedNow !== false);
+    const hasAlert = unknownFaces.length > 0 || outsideFaces.length > 0;
+    const allAllowed = results.length > 0 && !hasAlert;
 
-    // Log known faces (throttled per person every 10s so the log stays readable).
+    updateFaceCountUI(results.length, hasAlert, allAllowed);
+
+    // Log allowed known faces (throttled per person every 10s; NO alarm, NO Telegram).
     const now = Date.now();
-    results.forEach((r) => {
-      if (r.isKnown) {
-        const last = lastKnownLogAt.get(r.name) || 0;
-        if (now - last > 10000) {
-          lastKnownLogAt.set(r.name, now);
-          addLogLine(`Known: ${r.name} (dist ${r.distance.toFixed(2)})`, 'known');
-        }
+    allowedFaces.forEach((r) => {
+      const last = lastKnownLogAt.get(r.name) || 0;
+      if (now - last > 10000) {
+        lastKnownLogAt.set(r.name, now);
+        addLogLine(`Allowed: ${r.name} (dist ${r.distance.toFixed(2)})`, 'known');
       }
     });
 
-    if (hasUnknown) {
+    if (hasAlert) {
       const outcome = alerts.triggerUnknownAlarm({ alarmEnabled: settings.alarmEnabled });
       startCooldownTicker();
 
-      // Only re-open the red banner when cooldown allows a fresh alert,
+      // Only re-open the warning banner when cooldown allows a fresh alert,
       // so clicking "Silence / Dismiss" keeps it hidden during cooldown.
       if (outcome.triggered) {
-        unknownAlertBanner.classList.remove('hidden');
         const soundNote = settings.alarmEnabled ? 'alarm triggered' : 'alarm muted';
-        addLogLine(`UNKNOWN person detected — ${soundNote}`, 'unknown');
-        const unknownCount = results.filter((r) => !r.isKnown).length || 1;
-        dispatchUnknownTelegramAlert(unknownCount);
+        if (unknownAlertTitle) {
+          if (unknownFaces.length > 0) {
+            unknownAlertTitle.textContent = '🚨 UNKNOWN PERSON DETECTED!';
+          } else {
+            const names = [...new Set(outsideFaces.map((f) => f.name))].join(', ');
+            unknownAlertTitle.textContent = `⚠️ OUTSIDE HOURS: ${names}`;
+          }
+        }
+        unknownAlertBanner.classList.remove('hidden');
+
+        if (unknownFaces.length > 0) {
+          addLogLine(`UNKNOWN person detected — ${soundNote}`, 'unknown');
+          dispatchUnknownTelegramAlert(unknownFaces.length);
+        } else {
+          const names = [...new Set(outsideFaces.map((f) => f.name))];
+          addLogLine(`OUTSIDE HOURS: ${names.join(', ')} — ${soundNote}`, 'outside');
+          dispatchOutsideHoursTelegramAlert(names);
+        }
       }
     }
   }
@@ -772,6 +931,30 @@
     }
   }
 
+  async function dispatchOutsideHoursTelegramAlert(names) {
+    if (!settings.telegramEnabled) {
+      showTelegramStatus('Outside-hours detected, Telegram auto-alerts are OFF.', 'warn', 'Telegram: Paused');
+      return;
+    }
+
+    showTelegramStatus('Capturing snapshot and sending Telegram alert…', 'info', 'Telegram: Sending…');
+    const result = await alerts.sendOutsideHoursTelegramAlert(remoteVideo, {
+      enabled: settings.telegramEnabled,
+      names
+    });
+
+    if (result.ok) {
+      const kb = result.bytes ? ` (${Math.round(result.bytes / 1024)} KB)` : '';
+      showTelegramStatus(`Telegram outside-hours alert sent${kb}.`, 'success', 'Telegram: Sent');
+      addLogLine(`Telegram outside-hours alert sent${kb}`, 'outside');
+      ui.showToast('Telegram alert sent', 'success');
+    } else if (!result.skipped && result.error) {
+      showTelegramStatus(`Telegram error: ${result.error}`, 'error', 'Telegram: Error');
+      addLogLine(`Telegram failed: ${result.error}`, 'unknown');
+      ui.showToast('Telegram alert failed', 'error');
+    }
+  }
+
   function toggleTelegram() {
     settings = storage.saveSettings({ telegramEnabled: !settings.telegramEnabled });
     updateTelegramUI();
@@ -800,6 +983,9 @@
   });
 
   allowListForm.addEventListener('submit', handleAddPerson);
+  if (alwaysAllowedInput) {
+    alwaysAllowedInput.addEventListener('change', syncAddScheduleVisibility);
+  }
 
   thresholdSlider.addEventListener('input', () => {
     const nextVal = parseFloat(thresholdSlider.value);
@@ -951,6 +1137,7 @@
     updateThresholdUI();
     updateDetectionButton();
     updateCooldownUI();
+    syncAddScheduleVisibility();
 
     // Load saved allow list from IndexedDB / localStorage fallback.
     allowList = await storage.getPeople();

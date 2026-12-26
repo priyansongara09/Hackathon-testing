@@ -7,7 +7,7 @@
   <title>ReCam Viewer Dashboard</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./css/styles.css?v=8" />
+  <link rel="stylesheet" href="./css/styles.css?v=9" />
 </head>
 <body>
   <main class="container stack">
@@ -38,8 +38,8 @@
     <!-- Red alert banner shown when an unknown person is detected -->
     <div id="unknownAlertBanner" class="alert-banner-red hidden" role="alert">
       <div>
-        <strong>🚨 UNKNOWN PERSON DETECTED!</strong>
-        <div class="small" id="unknownAlertDetail">Alarm triggered — next repeat in 15s</div>
+        <strong id="unknownAlertTitle">🚨 UNKNOWN PERSON DETECTED!</strong>
+        <div class="small" id="unknownAlertDetail">Alarm triggered — next repeat in 30s</div>
       </div>
       <button id="dismissAlertBtn" class="btn btn-secondary btn-sm" type="button">
         Silence / Dismiss
@@ -173,6 +173,27 @@
           />
         </div>
 
+        <label class="schedule-toggle" for="alwaysAllowedInput">
+          <input id="alwaysAllowedInput" type="checkbox" checked />
+          <span>Always allowed (24/7)</span>
+        </label>
+
+        <div id="scheduleFields" class="stack hidden">
+          <div class="time-grid">
+            <div>
+              <label class="field-label" for="allowedFromInput">Allowed From (24h)</label>
+              <input id="allowedFromInput" class="time-input" type="time" value="09:00" />
+            </div>
+            <div>
+              <label class="field-label" for="allowedUntilInput">Allowed Until (24h)</label>
+              <input id="allowedUntilInput" class="time-input" type="time" value="18:00" />
+            </div>
+          </div>
+          <p class="small muted" style="margin: 0;">
+            Overnight windows supported (e.g., <strong>22:00</strong> to <strong>06:00</strong>).
+          </p>
+        </div>
+
         <button id="addPersonBtn" class="btn btn-primary" type="submit">
           ➕ Save to Allow List
         </button>
@@ -228,7 +249,7 @@
       <div class="row-between" style="margin-top: 4px;">
         <div>
           <div class="field-label" style="margin: 0;">Telegram Snapshot Alerts</div>
-          <div class="small muted">Sends JPEG snapshot via <code>/api/alert</code> (15s cooldown, token kept server-side).</div>
+          <div class="small muted">Sends JPEG snapshot via <code>/api/alert</code> (30s cooldown, token kept server-side).</div>
         </div>
         <span class="pill" id="telegramStatusBadge">Telegram: Ready</span>
       </div>
@@ -249,7 +270,7 @@
       <div class="row-between">
         <div>
           <h2 class="card-title">Recognition Log</h2>
-          <p class="card-subtitle">Live detections (green = known, red = unknown).</p>
+          <p class="card-subtitle">Live detections (green = allowed, amber = outside hours, red = unknown).</p>
         </div>
         <button id="clearLogBtn" class="btn btn-secondary btn-sm" type="button">Clear</button>
       </div>
@@ -272,11 +293,11 @@
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <!-- face-api.js for browser-side face detection & recognition (local /models) -->
   <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
-  <script src="./js/config.js?v=7"></script>
+  <script src="./js/config.js?v=9"></script>
   <script src="./js/ui.js?v=8"></script>
-  <script src="./js/storage.js?v=6"></script>
-  <script src="./js/alerts.js?v=7"></script>
-  <script src="./js/detector.js?v=6"></script>
-  <script src="./js/viewer.js?v=7"></script>
+  <script src="./js/storage.js?v=9"></script>
+  <script src="./js/alerts.js?v=9"></script>
+  <script src="./js/detector.js?v=9"></script>
+  <script src="./js/viewer.js?v=9"></script>
 </body>
 </html>

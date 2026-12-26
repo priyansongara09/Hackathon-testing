@@ -21,11 +21,12 @@
 const MAX_CONTENT_LENGTH_BYTES = 2.5 * 1024 * 1024; // 2.5 MB JSON body cap
 const MAX_IMAGE_BYTES = 1.5 * 1024 * 1024;          // 1.5 MB decoded JPEG cap
 const MAX_MESSAGE_LENGTH = 900;                     // Fits cleanly under Telegram's 1024-char caption limit
-const ALLOWED_EVENT_TYPES = new Set(['unknown', 'fall', 'test', 'known']);
+const ALLOWED_EVENT_TYPES = new Set(['unknown', 'outside_hours', 'fall', 'test', 'known']);
 const TELEGRAM_TIMEOUT_MS = 10000;
 
 const EVENT_LABELS = {
   unknown: 'UNKNOWN PERSON',
+  outside_hours: 'OUTSIDE ALLOWED HOURS',
   fall: 'POSSIBLE FALL DETECTED',
   known: 'KNOWN PERSON',
   test: 'TEST ALERT',
@@ -149,7 +150,7 @@ async function handler(req, res) {
   if (!ALLOWED_EVENT_TYPES.has(rawType)) {
     return res.status(400).json({
       ok: false,
-      error: 'Invalid eventType. Expected one of: unknown, fall, test, known.',
+      error: 'Invalid eventType. Expected one of: unknown, outside_hours, fall, test, known.',
     });
   }
 

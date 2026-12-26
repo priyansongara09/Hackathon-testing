@@ -71,10 +71,37 @@ window.RECAM_STORAGE = (() => {
     return dbPromise;
   }
 
+  function normalizeScheduleFields({ alwaysAllowed = true, allowedFrom = '', allowedUntil = '' } = {}) {
+    const isAlways = alwaysAllowed !== false;
+    const from = String(allowedFrom || '').trim();
+    const until = String(allowedUntil || '').trim();
+    const parse = (v) =>
+      cfg.parseTimeToMinutes ? cfg.parseTimeToMinutes(v) : (/^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? 1 : null);
+    const validPair = parse(from) !== null && parse(until) !== null;
+
+    if (isAlways || !validPair) {
+      return {
+        alwaysAllowed: true,
+        allowedFrom: validPair ? from : '',
+        allowedUntil: validPair ? until : ''
+      };
+    }
+
+    return {
+      alwaysAllowed: false,
+      allowedFrom: from,
+      allowedUntil: until
+    };
+  }
+
   function sanitizePeople(rows) {
     if (!Array.isArray(rows)) return [];
     return rows
       .filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string' && Array.isArray(p.descriptors))
+      .map((p) => ({
+        ...p,
+        ...normalizeScheduleFields(p)
+      }))
       .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   }
 
@@ -137,7 +164,15 @@ window.RECAM_STORAGE = (() => {
   /**
    * Save a new person (or update an existing entry with the same id) to the allow list.
    */
-  async function savePerson({ name, descriptors, photoThumbs = [], id = null }) {
+  async function savePerson({
+    name,
+    descriptors,
+    photoThumbs = [],
+    id = null,
+    alwaysAllowed = true,
+    allowedFrom = '',
+    allowedUntil = ''
+  }) {
     const cleanName = String(name || '').trim();
     if (!cleanName) throw new Error('Person name is required.');
     if (!Array.isArray(descriptors) || descriptors.length === 0) {
@@ -152,12 +187,15 @@ window.RECAM_STORAGE = (() => {
       throw new Error('Could not extract a valid 128-value face descriptor.');
     }
 
+    const schedule = normalizeScheduleFields({ alwaysAllowed, allowedFrom, allowedUntil });
+
     const record = {
       id: id || createId(),
       name: cleanName,
       // Convert Float32Array descriptors into plain arrays for structured storage/JSON safety.
       descriptors: cleanDescriptors,
       photoThumbs: photoThumbs.slice(0, cfg.MAX_PHOTOS_PER_PERSON),
+      ...schedule,
       createdAt: Date.now()
     };
 
@@ -185,6 +223,59 @@ window.RECAM_STORAGE = (() => {
           list.push(record);
           writeFallbackList(list);
           resolve(record);
+        } catch (fallbackErr) {
+          reject(fallbackErr || err);
+        }
+      }
+    });
+  }
+
+  /**
+   * Update an existing person's name and/or time-based schedule without re-uploading photos.
+   */
+  async function updatePerson(id, updates = {}) {
+    const people = await getPeople();
+    const existing = people.find((p) => p.id === id);
+    if (!existing) throw new Error('Person not found in Allow List.');
+
+    const cleanName =
+      typeof updates.name === 'string' && updates.name.trim()
+        ? updates.name.trim()
+        : existing.name;
+
+    const schedule = normalizeScheduleFields({
+      alwaysAllowed: updates.alwaysAllowed !== undefined ? updates.alwaysAllowed : existing.alwaysAllowed,
+      allowedFrom: updates.allowedFrom !== undefined ? updates.allowedFrom : existing.allowedFrom,
+      allowedUntil: updates.allowedUntil !== undefined ? updates.allowedUntil : existing.allowedUntil
+    });
+
+    const updated = {
+      ...existing,
+      name: cleanName,
+      ...schedule
+    };
+
+    const db = await openDb();
+    if (!db) {
+      const next = people.map((p) => (p.id === id ? updated : p));
+      writeFallbackList(next);
+      return updated;
+    }
+
+    return new Promise((resolve, reject) => {
+      try {
+        const tx = db.transaction(STORE_ALLOWLIST, 'readwrite');
+        const store = tx.objectStore(STORE_ALLOWLIST);
+        store.put(updated);
+        tx.oncomplete = () => resolve(updated);
+        tx.onerror = () => reject(tx.error || new Error('Failed to update person.'));
+        tx.onabort = () => reject(tx.error || new Error('Update transaction aborted.'));
+      } catch (err) {
+        dbPromise = null;
+        try {
+          const next = readFallbackList().map((p) => (p.id === id ? updated : p));
+          writeFallbackList(next);
+          resolve(updated);
         } catch (fallbackErr) {
           reject(fallbackErr || err);
         }
@@ -266,6 +357,7 @@ window.RECAM_STORAGE = (() => {
   return {
     getPeople,
     savePerson,
+    updatePerson,
     deletePerson,
     getSettings,
     saveSettings,

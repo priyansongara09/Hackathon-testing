@@ -17,9 +17,9 @@ window.RECAM_CONFIG = {
   ENROLL_INPUT_SIZE: 416, // Higher resolution when processing uploaded allow-list photos
   ENROLL_SCORE_THRESHOLD: 0.35,
 
-  // Recognition & alert defaults (Phase 3)
+  // Recognition & alert defaults (Phases 3–5)
   DEFAULT_DISTANCE_THRESHOLD: 0.5, // Lower = stricter match (0.3–0.7 adjustable)
-  ALARM_COOLDOWN_MS: 15000, // 15s cooldown between repeated unknown alerts
+  ALARM_COOLDOWN_MS: 30000, // 30s cooldown between repeated alerts
   MAX_PHOTOS_PER_PERSON: 4,
   MIN_PHOTOS_PER_PERSON: 1, // Recommend 2–4 photos in UI, allow 1 for quick testing
   MAX_RECENT_LOG_ITEMS: 40,
@@ -95,5 +95,52 @@ window.RECAM_CONFIG = {
    */
   cameraPeerId(code) {
     return `${this.PEER_PREFIX}${this.normalizeCode(code)}`;
+  },
+
+  /**
+   * Parse a 24-hour "HH:MM" string into minutes since midnight (0–1439).
+   */
+  parseTimeToMinutes(value) {
+    const match = /^(\d{2}):(\d{2})$/.exec(String(value || '').trim());
+    if (!match) return null;
+    const hh = Number(match[1]);
+    const mm = Number(match[2]);
+    if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+    return hh * 60 + mm;
+  },
+
+  /**
+   * Check whether a known person is allowed at the given local Date/time.
+   * - Defaults to true ("Always allowed") for legacy records without schedule fields.
+   * - Supports same-day windows (09:00–17:00) and overnight windows (22:00–06:00).
+   */
+  isPersonAllowedAt(person, nowDate = new Date()) {
+    if (!person || person.alwaysAllowed !== false) {
+      return true;
+    }
+    const start = this.parseTimeToMinutes(person.allowedFrom);
+    const end = this.parseTimeToMinutes(person.allowedUntil);
+    if (start === null || end === null || start === end) {
+      return true;
+    }
+    const nowMinutes = nowDate.getHours() * 60 + nowDate.getMinutes();
+    if (start < end) {
+      return nowMinutes >= start && nowMinutes < end;
+    }
+    // Overnight window crosses midnight (e.g., 22:00 -> 06:00)
+    return nowMinutes >= start || nowMinutes < end;
+  },
+
+  /**
+   * Human-readable schedule summary for Allow List cards.
+   */
+  formatScheduleLabel(person) {
+    if (!person || person.alwaysAllowed !== false) return 'Always allowed';
+    const from = String(person.allowedFrom || '').trim();
+    const until = String(person.allowedUntil || '').trim();
+    const start = this.parseTimeToMinutes(from);
+    const end = this.parseTimeToMinutes(until);
+    if (start === null || end === null || start === end) return 'Always allowed';
+    return start > end ? `${from}–${until} (overnight)` : `${from}–${until}`;
   }
 };

@@ -19,7 +19,8 @@ Turn any old smartphone into a smart, privacy-first CCTV camera using only a web
           ▼
 [ Main Device: viewer.html ]
    ├─ face-api.js (local ./models/) ─► Green box + Name (NO alarm)
-   │                                 └─ Red box + "UNKNOWN" (alarm + 15s cooldown)
+   │                                 └─ Red box + "UNKNOWN" (alarm + 30s cooldown)
+   │                                 └─ Amber box + "OUTSIDE HOURS" (alarm + 30s cooldown)
    ├─ IndexedDB / localStorage (Allow List descriptors stay in browser)
    └─ POST /api/alert (JPEG snapshot only)
           │
@@ -38,8 +39,8 @@ Turn any old smartphone into a smart, privacy-first CCTV camera using only a web
 - **Instant pairing:** 6-character pairing code (no ambiguous `0/O/1/I/L`) + scannable QR code that auto-connects the viewer.
 - **Reliable streaming:** Rear/front lens toggle with rollback, Screen Wake Lock, ICE failure detection, `online`/`offline` recovery, and automatic reconnect.
 - **On-device face recognition:** Local `tiny_face_detector`, `face_landmark_68`, and `face_recognition` weights under `./models/` (zero 404s, zero cloud uploads).
-- **Allow List (Known People):** Upload 1–4 photos per person; 128-d descriptors persist in IndexedDB (with `localStorage` fallback) and can be deleted anytime.
-- **Smart alerts with 15s cooldown:** Known faces draw **green** boxes with no alarm. Unrecognized faces draw **red `UNKNOWN`** boxes, trigger the WebAudio siren + vibration + red alert banner (dismissible, Mute/Unmute toggle), and send a JPEG snapshot to Telegram.
+- **Time-based Allow List:** Upload 1–4 photos per person with an **"Always allowed"** toggle or custom 24h `Allowed From`–`Allowed Until` schedule (including overnight windows like `22:00`–`06:00`). Edit schedules inline anytime without re-uploading photos.
+- **Smart alerts with 30s cooldown:** Allowed faces draw **green** boxes with no alarm. Known faces outside allowed hours draw **amber/red `OUTSIDE HOURS`** boxes, and unrecognized faces draw **red `UNKNOWN`** boxes — triggering the WebAudio siren + vibration + banner (Mute/Unmute & Silence/Dismiss) and Telegram JPEG snapshot alert.
 - **Security by design:** `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` live strictly in server `process.env`; `.env` files are excluded by `.gitignore`. `api/alert.js` validates `POST`, payload size, `eventType` allow-list, and JPEG magic bytes (`FF D8 FF`).
 - **Stale-cache safe PWA:** `sw.js` caches only `manifest.json` and SVG icons — `/api/`, HTML, JS, CSS, and `/models/` always hit the network cleanly.
 
@@ -53,13 +54,13 @@ Turn any old smartphone into a smart, privacy-first CCTV camera using only a web
 ├── viewer.html         # Live dashboard (video, AI boxes, Allow List, alerts)
 ├── css/styles.css      # Dark mobile-first stylesheet (safe-area aware)
 ├── js/
-│   ├── config.js       # Shared PeerJS, pairing, AI, and 15s cooldown config
+│   ├── config.js       # Shared PeerJS, pairing, AI, schedule, and 30s cooldown config
 │   ├── ui.js           # Status badges, toasts, clipboard, SW registration
 │   ├── camera.js       # Media capture, PeerJS host, reconnect, Wake Lock
 │   ├── viewer.js       # PeerJS viewer, live overlay, Allow List & alert wiring
 │   ├── detector.js     # Local face-api.js detection, downscaling, matching
 │   ├── storage.js      # IndexedDB (+ localStorage fallback) Allow List & settings
-│   └── alerts.js       # WebAudio siren, 15s cooldown, snapshot capture, /api/alert POST
+│   └── alerts.js       # WebAudio siren, 30s cooldown, snapshot capture, /api/alert POST
 ├── api/alert.js        # Vercel Node.js serverless Telegram sendPhoto relay
 ├── models/             # Local face-api.js manifests & weight shards
 ├── icons/              # PWA SVG icons
@@ -108,4 +109,4 @@ npx vercel dev
 2. **Pair (10s):** Scan the QR (or enter the 6-char code) in `viewer.html` on your laptop/main phone → confirm status flips `Connecting...` → **`Live`**.
 3. **Allow List (15s):** Upload a clear photo + your name under **Allow List** → refresh page → confirm the person persists.
 4. **Known Face (10s):** Step in front of the camera → confirm **green box + your name** and **NO alarm**.
-5. **Unknown Face & Alert (15s):** Have a teammate step into frame → confirm **red `UNKNOWN` box**, audible siren + red banner (toggle **Mute/Unmute** or **Silence / Dismiss**), 15s cooldown timer counting down, and snapshot delivered in Telegram.
+5. **Unknown Face & Alert (15s):** Have a teammate step into frame → confirm **red `UNKNOWN` box**, audible siren + red banner (toggle **Mute/Unmute** or **Silence / Dismiss**), 30s cooldown timer counting down, and snapshot delivered in Telegram.

@@ -4,7 +4,7 @@
  * Handles:
  * - Loud WebAudio siren alarm (zero external MP3 files needed)
  * - Mobile vibration pattern via Navigator.vibrate
- * - 15-second cooldown between repeated unknown-person alerts
+ * - 30-second cooldown between repeated alerts
  * - Browser AudioContext unlocking on first user interaction
  * - Phase 4: JPEG snapshot capture & POST to serverless /api/alert
  *   (TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID stay strictly on the server)
@@ -15,7 +15,7 @@ window.RECAM_ALERTS = (() => {
 
   const ALERT_ENDPOINT = './api/alert';
   const ALERT_TIMEOUT_MS = 15000;
-  const DEFAULT_COOLDOWN_MS = 15000;
+  const DEFAULT_COOLDOWN_MS = 30000;
   const MAX_SNAPSHOT_WIDTH = 640; // Keeps JPEG small (~30–70 KB) and uploads fast
   const JPEG_QUALITY = 0.72;
 
@@ -131,7 +131,7 @@ window.RECAM_ALERTS = (() => {
   }
 
   /**
-   * Milliseconds remaining in the 15s alert cooldown (0 if ready to trigger).
+   * Milliseconds remaining in the 30s alert cooldown (0 if ready to trigger).
    */
   function getCooldownRemainingMs() {
     const cooldownMs = Number(cfg.ALARM_COOLDOWN_MS) || DEFAULT_COOLDOWN_MS;
@@ -291,7 +291,7 @@ window.RECAM_ALERTS = (() => {
 
   /**
    * Convenience wrapper when an Unknown face is detected.
-   * Caller gates this via triggerUnknownAlarm() so it shares the 15s cooldown.
+   * Caller gates this via triggerUnknownAlarm() so it shares the 30s cooldown.
    */
   async function sendUnknownTelegramAlert(videoEl, { enabled = true, unknownCount = 1 } = {}) {
     const message =
@@ -308,6 +308,22 @@ window.RECAM_ALERTS = (() => {
     });
   }
 
+  /**
+   * Convenience wrapper when a known person appears outside their allowed hours.
+   */
+  async function sendOutsideHoursTelegramAlert(videoEl, { enabled = true, names = [] } = {}) {
+    const list = names.length ? names.join(', ') : 'Known person';
+    const message = `${list} detected OUTSIDE allowed hours on ReCam!`;
+
+    return sendTelegramAlert({
+      videoEl,
+      eventType: 'outside_hours',
+      message,
+      enabled,
+      force: false
+    });
+  }
+
   return {
     unlockAudio,
     playSiren,
@@ -317,6 +333,7 @@ window.RECAM_ALERTS = (() => {
     resetCooldown,
     captureSnapshot,
     sendTelegramAlert,
-    sendUnknownTelegramAlert
+    sendUnknownTelegramAlert,
+    sendOutsideHoursTelegramAlert
   };
 })();

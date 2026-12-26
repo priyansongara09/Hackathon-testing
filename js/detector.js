@@ -77,11 +77,24 @@ window.RECAM_DETECTOR = (() => {
   }
 
   /**
-   * Compare a 128-d descriptor against all saved people in the allow list.
+   * Compare a 128-d descriptor against all saved people in the allow list,
+   * and check whether the matched person is allowed at `nowDate` (local time).
    */
-  function matchDescriptor(descriptor, people = allowList, threshold = distanceThreshold) {
+  function matchDescriptor(
+    descriptor,
+    people = allowList,
+    threshold = distanceThreshold,
+    nowDate = new Date()
+  ) {
     if (!descriptor || !people || people.length === 0) {
-      return { isKnown: false, name: 'UNKNOWN', distance: Infinity, personId: null };
+      return {
+        isKnown: false,
+        isAllowedNow: false,
+        status: 'unknown',
+        name: 'UNKNOWN',
+        distance: Infinity,
+        personId: null
+      };
     }
 
     let bestDistance = Infinity;
@@ -106,16 +119,27 @@ window.RECAM_DETECTOR = (() => {
     }
 
     if (bestPerson && bestDistance <= threshold) {
+      const isAllowedNow =
+        typeof cfg.isPersonAllowedAt === 'function'
+          ? cfg.isPersonAllowedAt(bestPerson, nowDate)
+          : true;
+
       return {
         isKnown: true,
+        isAllowedNow,
+        status: isAllowedNow ? 'allowed' : 'outside_hours',
         name: bestPerson.name,
         distance: bestDistance,
-        personId: bestPerson.id
+        personId: bestPerson.id,
+        allowedFrom: bestPerson.allowedFrom || '',
+        allowedUntil: bestPerson.allowedUntil || ''
       };
     }
 
     return {
       isKnown: false,
+      isAllowedNow: false,
+      status: 'unknown',
       name: 'UNKNOWN',
       distance: bestDistance,
       personId: null
@@ -236,8 +260,9 @@ window.RECAM_DETECTOR = (() => {
 
   /**
    * Draw color-coded bounding boxes:
-   * - Green with person's name for known faces
-   * - Red "Unknown" for unrecognized faces
+   * - Green with person's name for allowed known faces
+   * - Amber/red warning box with Name ("OUTSIDE HOURS") for outside-window known faces
+   * - Red "UNKNOWN" for unrecognized faces
    */
   function drawRecognitions(canvas, results, videoW, videoH) {
     const { ctx, displayW, displayH } = syncCanvasSize(canvas);
@@ -249,13 +274,26 @@ window.RECAM_DETECTOR = (() => {
       const rect = mapBoxToCover(item.box, videoW, videoH, displayW, displayH);
       const { x, y, width, height } = rect;
 
-      const strokeMain = item.isKnown ? '#10b981' : '#ef4444';
-      const fillTint = item.isKnown ? 'rgba(16, 185, 129, 0.14)' : 'rgba(239, 68, 68, 0.14)';
-      const strokeSoft = item.isKnown ? 'rgba(16, 185, 129, 0.78)' : 'rgba(239, 68, 68, 0.85)';
-      const textColor = item.isKnown ? '#d1fae5' : '#fee2e2';
+      const isOutsideHours = item.isKnown && item.isAllowedNow === false;
+      const strokeMain = isOutsideHours ? '#f59e0b' : item.isKnown ? '#10b981' : '#ef4444';
+      const fillTint = isOutsideHours
+        ? 'rgba(245, 158, 11, 0.16)'
+        : item.isKnown
+          ? 'rgba(16, 185, 129, 0.14)'
+          : 'rgba(239, 68, 68, 0.14)';
+      const strokeSoft = isOutsideHours
+        ? 'rgba(239, 68, 68, 0.85)'
+        : item.isKnown
+          ? 'rgba(16, 185, 129, 0.78)'
+          : 'rgba(239, 68, 68, 0.85)';
+      const textColor = isOutsideHours ? '#fef3c7' : item.isKnown ? '#d1fae5' : '#fee2e2';
 
       const distSuffix = Number.isFinite(item.distance) ? ` (${item.distance.toFixed(2)})` : '';
-      const label = item.isKnown ? `${item.name}${distSuffix}` : 'UNKNOWN';
+      const label = isOutsideHours
+        ? `${item.name} — OUTSIDE HOURS`
+        : item.isKnown
+          ? `${item.name}${distSuffix}`
+          : 'UNKNOWN';
 
       ctx.save();
       ctx.fillStyle = fillTint;
@@ -365,9 +403,10 @@ window.RECAM_DETECTOR = (() => {
         return 0;
       }
 
+      const nowDate = new Date();
       const results = raw.map((entry) => {
         const b = entry.detection.box;
-        const match = matchDescriptor(entry.descriptor);
+        const match = matchDescriptor(entry.descriptor, allowList, distanceThreshold, nowDate);
         return {
           box: {
             x: b.x * scaleX,
@@ -377,9 +416,13 @@ window.RECAM_DETECTOR = (() => {
           },
           score: entry.detection.score,
           isKnown: match.isKnown,
+          isAllowedNow: match.isAllowedNow,
+          status: match.status,
           name: match.name,
           distance: match.distance,
-          personId: match.personId
+          personId: match.personId,
+          allowedFrom: match.allowedFrom || '',
+          allowedUntil: match.allowedUntil || ''
         };
       });
 
