@@ -1,53 +1,111 @@
 # ReCam — Smart, Privacy-First CCTV in Your Browser
 
-ReCam turns any old smartphone into a smart CCTV camera using only a web browser — no app install, no cloud recordings, zero e-waste.
+Turn any old smartphone into a smart, privacy-first CCTV camera using only a web browser — **no app install, no cloud video storage, zero e-waste**.
 
-> **Current Status:** Phases 1–4 complete (live WebRTC streaming, browser-side face detection boxes, Allow List face recognition, WebAudio siren alarm, and Telegram snapshot alerts via `/api/alert.js` with 30s cooldown).
+---
 
-## Privacy Note
-- **Encrypted Peer-to-Peer Video:** Live video streams directly between the camera phone and viewer via **WebRTC** (DTLS/SRTP encrypted). No video passes through or is stored on any server.
-- **Browser-Local AI Data:** Face detection and recognition run entirely inside your browser using `face-api.js` with local `/models`. Allow-list face descriptors stay inside IndexedDB/`localStorage`.
+## Problem & Solution
+- **Problem:** Home CCTV cameras are expensive, lock video into vendor clouds, and create privacy risks, while millions of old smartphones sit unused in drawers.
+- **Solution:** **ReCam** repurposes any old phone into an AI-enabled CCTV node in 10 seconds using pure web standards: **WebRTC (PeerJS)** for direct encrypted video streaming, **face-api.js** with local model weights for on-device face recognition, and a **Vercel serverless Telegram relay** for instant snapshot alerts with zero secrets in frontend code.
 
-## Project Structure (Phases 1–3)
-- `index.html` — Landing page ("Use this phone as Camera" / "Open Viewer Dashboard")
-- `camera.html` + `js/camera.js` — Camera capture, pairing code, QR code, Wake Lock API, PeerJS WebRTC host, auto-reconnect
-- `viewer.html` + `js/viewer.js` — Pairing, live video + canvas overlay, Allow List management, recognition log, alarm & threshold controls
-- `js/detector.js` — `face-api.js` detection, landmarks, 128-d descriptors, matching, green/red bounding boxes
-- `js/storage.js` — IndexedDB allow list (with `localStorage` fallback) + settings
-- `js/alerts.js` — WebAudio siren alarm, vibration, 30s cooldown, JPEG snapshot capture, and POST to `/api/alert`
-- `api/alert.js` — Vercel Node.js serverless function that validates the snapshot and sends it via Telegram `sendPhoto`
-- `models/` — Local `tiny_face_detector`, `face_landmark_68`, and `face_recognition` model weights
-- `css/styles.css` — Mobile-first dark theme UI
-- `js/config.js` — Shared PeerJS, detection, and recognition constants
-- `js/ui.js` — Shared status badges, toasts, clipboard copy, error formatting, SW registration
-- `manifest.json`, `sw.js`, `icons/` — PWA shell (`sw.js` does not cache HTML/JS/CSS/models to prevent stale updates)
+---
 
-## Telegram Alerts & Environment Variables (Phase 4)
-Copy `.env.example` to `.env.local` for local serverless testing (never commit `.env` files):
-
-- `TELEGRAM_BOT_TOKEN` — Token from `@BotFather`
-- `TELEGRAM_CHAT_ID` — Your Telegram chat ID
-
-## Local Testing (Phase 1)
-Browsers require `http://localhost` or `https://` for camera access and WebRTC.
-
-```bash
-# Option A: Python
-python -m http.server 8000
-
-# Option B: Node
-npx serve .
+## Architecture
+```text
+[ Old Phone: camera.html ]
+   └─ getUserMedia + Wake Lock + QR Code + PeerJS Host
+          │
+          │  Encrypted P2P WebRTC (DTLS/SRTP — no server stores video)
+          ▼
+[ Main Device: viewer.html ]
+   ├─ face-api.js (local ./models/) ─► Green box + Name (NO alarm)
+   │                                 └─ Red box + "UNKNOWN" (alarm + 15s cooldown)
+   ├─ IndexedDB / localStorage (Allow List descriptors stay in browser)
+   └─ POST /api/alert (JPEG snapshot only)
+          │
+          ▼
+[ Vercel Serverless: api/alert.js ]
+   └─ Reads TELEGRAM_BOT_TOKEN & TELEGRAM_CHAT_ID from process.env
+          │
+          ▼
+[ Telegram Bot API sendPhoto ]
 ```
 
-Open `http://localhost:8000` in two browser tabs (or deploy to Vercel HTTPS to test across two phones).
-Full setup, Telegram bot instructions, and Vercel deploy steps will be expanded in Phase 7.
+---
 
-### API Contract (`POST /api/alert`)
-- JSON body: `{ "snapshot": "data:image/jpeg;base64,...", "message": "...", "eventType": "unknown" }`
-- Validation & limits: `POST` only (`405`), 2.5 MB body limit (`413`), 1.5 MB decoded JPEG limit (`413`), JPEG magic-byte verification (`FF D8 FF`), `eventType` allow-list (`unknown`, `fall`, `test`, `known`), 900-char caption cap.
-- Secrets: `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are read **only** from server `process.env` and never exposed in frontend code.
+## Key Features
+- **Zero-install browser CCTV:** Works on Android, iOS, and desktop browsers with dark mobile-first UI and PWA support.
+- **Instant pairing:** 6-character pairing code (no ambiguous `0/O/1/I/L`) + scannable QR code that auto-connects the viewer.
+- **Reliable streaming:** Rear/front lens toggle with rollback, Screen Wake Lock, ICE failure detection, `online`/`offline` recovery, and automatic reconnect.
+- **On-device face recognition:** Local `tiny_face_detector`, `face_landmark_68`, and `face_recognition` weights under `./models/` (zero 404s, zero cloud uploads).
+- **Allow List (Known People):** Upload 1–4 photos per person; 128-d descriptors persist in IndexedDB (with `localStorage` fallback) and can be deleted anytime.
+- **Smart alerts with 15s cooldown:** Known faces draw **green** boxes with no alarm. Unrecognized faces draw **red `UNKNOWN`** boxes, trigger the WebAudio siren + vibration + red alert banner (dismissible, Mute/Unmute toggle), and send a JPEG snapshot to Telegram.
+- **Security by design:** `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` live strictly in server `process.env`; `.env` files are excluded by `.gitignore`. `api/alert.js` validates `POST`, payload size, `eventType` allow-list, and JPEG magic bytes (`FF D8 FF`).
+- **Stale-cache safe PWA:** `sw.js` caches only `manifest.json` and SVG icons — `/api/`, HTML, JS, CSS, and `/models/` always hit the network cleanly.
 
-### Testing Phase 4
-1. Add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in **Vercel -> Project Settings -> Environment Variables** and redeploy (or run `npx vercel dev` locally with `.env.local`).
-2. Open `viewer.html` and click **Send Test Alert** under **Recognition & Alarm Settings**.
-3. For automatic alerts, connect your camera and show an Unknown face — a siren + snapshot Telegram alert fires respecting the 30-second cooldown.
+---
+
+## Folder Structure
+```text
+.
+├── index.html          # Landing page (Camera vs Viewer mode)
+├── camera.html         # Old phone CCTV node (code, QR, Wake Lock, flip)
+├── viewer.html         # Live dashboard (video, AI boxes, Allow List, alerts)
+├── css/styles.css      # Dark mobile-first stylesheet (safe-area aware)
+├── js/
+│   ├── config.js       # Shared PeerJS, pairing, AI, and 15s cooldown config
+│   ├── ui.js           # Status badges, toasts, clipboard, SW registration
+│   ├── camera.js       # Media capture, PeerJS host, reconnect, Wake Lock
+│   ├── viewer.js       # PeerJS viewer, live overlay, Allow List & alert wiring
+│   ├── detector.js     # Local face-api.js detection, downscaling, matching
+│   ├── storage.js      # IndexedDB (+ localStorage fallback) Allow List & settings
+│   └── alerts.js       # WebAudio siren, 15s cooldown, snapshot capture, /api/alert POST
+├── api/alert.js        # Vercel Node.js serverless Telegram sendPhoto relay
+├── models/             # Local face-api.js manifests & weight shards
+├── icons/              # PWA SVG icons
+├── manifest.json       # Web App Manifest
+├── sw.js               # Lightweight network-safe Service Worker
+└── .env.example        # Environment variable template (never commit .env)
+```
+
+---
+
+## Local Testing
+Browsers require `http://localhost` or `https://` for camera access and WebRTC.
+
+**Option A — Streaming & Face AI only (static server):**
+```bash
+# Python
+python -m http.server 8000
+
+# or Node
+npx serve .
+```
+Open `http://localhost:8000` in two tabs: **Camera Mode** in tab 1 and **Viewer Mode** in tab 2.
+
+**Option B — Full stack including Telegram `/api/alert`:**
+1. Copy `.env.example` to `.env.local` and fill in your keys (never commit `.env.local`).
+2. Run:
+```bash
+npx vercel dev
+```
+
+---
+
+## Vercel Deployment (HTTPS for Real Phones)
+1. Push this repository to GitHub and import it into [Vercel](https://vercel.com/).
+2. Under **Project Settings → Environment Variables**, add:
+   - `TELEGRAM_BOT_TOKEN` — token from `@BotFather`
+   - `TELEGRAM_CHAT_ID` — numeric chat ID from `https://api.telegram.org/bot<TOKEN>/getUpdates`
+3. Deploy. Vercel provides HTTPS automatically (required by mobile browsers for `getUserMedia` and Wake Lock) and serves `/api/alert` as a serverless function.
+
+*(If env vars are omitted, live streaming, face recognition, and local siren alarms still work — `/api/alert` returns a clean JSON error instead of crashing.)*
+
+---
+
+## 60-Second Judge Demo Checklist
+1. **Camera (10s):** Open `camera.html` on the old phone → allow camera → verify pairing code, QR code, and `Wake Lock: Active`.
+2. **Pair (10s):** Scan the QR (or enter the 6-char code) in `viewer.html` on your laptop/main phone → confirm status flips `Connecting...` → **`Live`**.
+3. **Allow List (15s):** Upload a clear photo + your name under **Allow List** → refresh page → confirm the person persists.
+4. **Known Face (10s):** Step in front of the camera → confirm **green box + your name** and **NO alarm**.
+5. **Unknown Face & Alert (15s):** Have a teammate step into frame → confirm **red `UNKNOWN` box**, audible siren + red banner (toggle **Mute/Unmute** or **Silence / Dismiss**), 15s cooldown timer counting down, and snapshot delivered in Telegram.

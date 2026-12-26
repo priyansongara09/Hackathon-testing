@@ -37,6 +37,8 @@ window.RECAM_UI = {
     const toast = document.createElement('div');
     toast.className = 'toast';
     toast.dataset.kind = kind;
+    toast.setAttribute('role', 'status');
+    toast.setAttribute('aria-live', 'polite');
     toast.textContent = message;
     container.appendChild(toast);
 

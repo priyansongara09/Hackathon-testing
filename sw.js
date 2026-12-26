@@ -6,7 +6,7 @@
  * Keeps only lightweight static PWA assets (manifest & icons) cached.
  */
 
-const CACHE_NAME = 'recam-shell-v5';
+const CACHE_NAME = 'recam-shell-v6';
 
 const STATIC_ASSETS = [
   './manifest.json',
@@ -49,7 +49,13 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never intercept HTML, JS, CSS, models, or /api/ — always let browser hit network cleanly.
+  // Always use direct network requests for /api/, HTML, JS, CSS, and /models/
+  // so live updates, model fetches, and Telegram alerts never serve stale cache.
+  if (url.pathname.includes('/api/')) return;
+  const isHtmlRequest =
+    request.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('/');
+  if (isHtmlRequest) return;
+
   const isStaticIconOrManifest =
     url.pathname.endsWith('/manifest.json') || url.pathname.includes('/icons/');
   if (!isStaticIconOrManifest) return;
