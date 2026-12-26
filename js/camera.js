@@ -1,0 +1,505 @@
+/**
+ * ReCam Camera Node (Phase 1)
+ *
+ * Responsibilities:
+ * 1. Capture live video (and optional audio) from the phone camera via getUserMedia.
+ * 2. Keep the screen awake using the Screen Wake Lock API.
+ * 3. Create a PeerJS host with a human-friendly pairing code and scannable QR code.
+ * 4. Stream video via WebRTC to any paired viewer that opens a data connection.
+ * 5. Handle errors, camera flipping (live track replacement), and auto-reconnect.
+ */
+
+(() => {
+  const cfg = window.RECAM_CONFIG;
+  const ui = window.RECAM_UI;
+
+  // DOM references
+  const localVideo = document.getElementById('localVideo');
+  const videoPlaceholder = document.getElementById('videoPlaceholder');
+  const cameraStatusEl = document.getElementById('cameraStatus');
+  const insecureBanner = document.getElementById('insecureBanner');
+  const errorBanner = document.getElementById('errorBanner');
+  const pairingCodeEl = document.getElementById('pairingCode');
+  const qrBox = document.getElementById('qrBox');
+  const viewerCountChip = document.getElementById('viewerCountChip');
+  const streamLabel = document.getElementById('streamLabel');
+  const wakeLockStatusEl = document.getElementById('wakeLockStatus');
+  const audioStatusEl = document.getElementById('audioStatus');
+  const peerStatusEl = document.getElementById('peerStatus');
+
+  const flipBtn = document.getElementById('flipBtn');
+  const toggleStreamBtn = document.getElementById('toggleStreamBtn');
+  const copyCodeBtn = document.getElementById('copyCodeBtn');
+  const copyLinkBtn = document.getElementById('copyLinkBtn');
+  const newCodeBtn = document.getElementById('newCodeBtn');
+
+  // Runtime state
+  let localStream = null;
+  let facingMode = 'environment'; // Rear camera by default for CCTV placement
+  let cameraActive = false;
+  let wakeLock = null;
+
+  let pairingCode = loadOrCreatePairingCode();
+  let peer = null;
+  let reconnectAttempts = 0;
+  let reconnectTimer = null;
+  let manualPeerReset = false;
+
+  // Active viewers map: viewerPeerId -> { conn, call }
+  const viewers = new Map();
+
+  // ---------- Helpers ----------
+
+  function loadOrCreatePairingCode() {
+    const saved = sessionStorage.getItem('recam_camera_code');
+    if (saved && cfg.normalizeCode(saved).length === cfg.PAIRING_CODE_LENGTH) {
+      return cfg.normalizeCode(saved);
+    }
+    const fresh = cfg.generatePairingCode();
+    sessionStorage.setItem('recam_camera_code', fresh);
+    return fresh;
+  }
+
+  function buildViewerUrl(code) {
+    const url = new URL('viewer.html', window.location.href);
+    url.searchParams.set('code', code);
+    return url.toString();
+  }
+
+  function showError(message) {
+    errorBanner.textContent = message;
+    errorBanner.classList.remove('hidden');
+  }
+
+  function clearError() {
+    errorBanner.textContent = '';
+    errorBanner.classList.add('hidden');
+  }
+
+  function updateViewerCountUI() {
+    const count = viewers.size;
+    viewerCountChip.textContent = `${count} viewer${count === 1 ? '' : 's'}`;
+
+    if (!cameraActive) {
+      ui.setStatus(cameraStatusEl, 'idle', 'Paused');
+      streamLabel.textContent = 'Paused';
+      return;
+    }
+
+    if (count > 0) {
+      ui.setStatus(cameraStatusEl, 'streaming', 'Streaming');
+      streamLabel.textContent = 'Streaming Live';
+    } else if (peer && peer.open) {
+      ui.setStatus(cameraStatusEl, 'waiting', 'Waiting for Viewer');
+      streamLabel.textContent = 'Ready';
+    }
+  }
+
+  // ---------- QR Code & Pairing Code UI ----------
+
+  function renderPairingUI() {
+    pairingCodeEl.textContent = cfg.formatCode(pairingCode);
+    const viewerUrl = buildViewerUrl(pairingCode);
+
+    qrBox.innerHTML = '';
+    if (typeof window.QRCode === 'function') {
+      new window.QRCode(qrBox, {
+        text: viewerUrl,
+        width: 152,
+        height: 152,
+        colorDark: '#0f172a',
+        colorLight: '#ffffff',
+        correctLevel: window.QRCode.CorrectLevel.M
+      });
+    } else {
+      qrBox.textContent = 'QR unavailable offline. Use the pairing code.';
+    }
+  }
+
+  // ---------- Screen Wake Lock API ----------
+
+  async function requestWakeLock() {
+    if (!('wakeLock' in navigator)) {
+      wakeLockStatusEl.textContent = 'Not supported';
+      return;
+    }
+    try {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLockStatusEl.textContent = 'Active';
+
+      wakeLock.addEventListener('release', () => {
+        if (cameraActive && document.visibilityState === 'visible') {
+          wakeLockStatusEl.textContent = 'Released';
+        }
+      });
+    } catch (_) {
+      // Some browsers deny Wake Lock in battery-saver mode or hidden tabs.
+      wakeLockStatusEl.textContent = 'Unavailable';
+    }
+  }
+
+  function releaseWakeLock() {
+    if (wakeLock) {
+      wakeLock.release().catch(() => {});
+      wakeLock = null;
+    }
+    wakeLockStatusEl.textContent = 'Off';
+  }
+
+  // Browsers automatically release wake lock when the tab is backgrounded,
+  // so re-acquire it when the user switches back.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && cameraActive && !wakeLock) {
+      requestWakeLock();
+    }
+  });
+
+  // ---------- Camera Capture ----------
+
+  async function acquireMediaStream(desiredFacing) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error('getUserMedia is not supported in this browser.');
+    }
+
+    const videoConstraints = {
+      facingMode: { ideal: desiredFacing },
+      width: { ideal: 1280 },
+      height: { ideal: 720 }
+    };
+
+    try {
+      // Try video + audio first (audio is muted locally on the camera page).
+      return await navigator.mediaDevices.getUserMedia({
+        video: videoConstraints,
+        audio: true
+      });
+    } catch (err) {
+      // If user denied camera permission itself, stop immediately and report it.
+      if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+        throw err;
+      }
+
+      // Otherwise gracefully fall back to video-only (e.g., no microphone attached).
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          video: videoConstraints,
+          audio: false
+        });
+      } catch (videoErr) {
+        if (videoErr?.name === 'OverconstrainedError') {
+          return await navigator.mediaDevices.getUserMedia({
+            video: true,
+            audio: false
+          });
+        }
+        throw videoErr;
+      }
+    }
+  }
+
+  async function startCamera() {
+    clearError();
+    ui.setStatus(cameraStatusEl, 'connecting', 'Starting Camera');
+
+    try {
+      const stream = await acquireMediaStream(facingMode);
+
+      // Stop old tracks if restarting or switching lenses.
+      if (localStream) {
+        localStream.getTracks().forEach((track) => track.stop());
+      }
+
+      localStream = stream;
+      cameraActive = true;
+      localVideo.srcObject = stream;
+      localVideo.classList.toggle('mirrored', facingMode === 'user');
+      videoPlaceholder.classList.add('hidden');
+
+      const hasAudio = stream.getAudioTracks().length > 0;
+      audioStatusEl.textContent = hasAudio ? 'On (muted here)' : 'Video only';
+      toggleStreamBtn.textContent = '⏹ Stop Camera';
+      toggleStreamBtn.className = 'btn btn-danger';
+
+      await localVideo.play().catch(() => {});
+      await requestWakeLock();
+
+      // Replace tracks for any viewer already connected (seamless camera flip!).
+      replaceTracksForActiveViewers(stream);
+
+      // Initialize PeerJS host if not already running.
+      if (!peer || peer.destroyed) {
+        initPeer();
+      } else {
+        updateViewerCountUI();
+      }
+    } catch (err) {
+      cameraActive = false;
+      audioStatusEl.textContent = 'Unavailable';
+      ui.setStatus(cameraStatusEl, 'error', 'Camera Error');
+      showError(ui.formatMediaError(err));
+      videoPlaceholder.classList.remove('hidden');
+      videoPlaceholder.innerHTML =
+        '<div class="icon" aria-hidden="true">⚠️</div><div>Camera blocked or unavailable</div>';
+      toggleStreamBtn.textContent = '▶️ Retry Camera';
+      toggleStreamBtn.className = 'btn btn-primary';
+    }
+  }
+
+  function stopCamera() {
+    cameraActive = false;
+    if (localStream) {
+      localStream.getTracks().forEach((track) => track.stop());
+      localStream = null;
+    }
+    localVideo.srcObject = null;
+    videoPlaceholder.classList.remove('hidden');
+    videoPlaceholder.innerHTML =
+      '<div class="icon" aria-hidden="true">⏸️</div><div>Camera paused</div>';
+    releaseWakeLock();
+
+    closeAllViewers();
+    destroyPeer();
+
+    audioStatusEl.textContent = 'Off';
+    peerStatusEl.textContent = 'Stopped';
+    toggleStreamBtn.textContent = '▶️ Start Camera';
+    toggleStreamBtn.className = 'btn btn-primary';
+    updateViewerCountUI();
+  }
+
+  function replaceTracksForActiveViewers(stream) {
+    const newVideoTrack = stream.getVideoTracks()[0] || null;
+    const newAudioTrack = stream.getAudioTracks()[0] || null;
+
+    viewers.forEach(({ call }) => {
+      if (!call || !call.peerConnection) return;
+      const senders = call.peerConnection.getSenders();
+      senders.forEach((sender) => {
+        if (sender.track?.kind === 'video' && newVideoTrack) {
+          sender.replaceTrack(newVideoTrack).catch(() => {});
+        }
+        if (sender.track?.kind === 'audio' && newAudioTrack) {
+          sender.replaceTrack(newAudioTrack).catch(() => {});
+        }
+      });
+    });
+  }
+
+  // ---------- PeerJS WebRTC Host ----------
+
+  function clearReconnectTimer() {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+  }
+
+  function closeAllViewers() {
+    viewers.forEach(({ conn, call }) => {
+      try { call?.close(); } catch (_) {}
+      try { conn?.close(); } catch (_) {}
+    });
+    viewers.clear();
+    updateViewerCountUI();
+  }
+
+  function destroyPeer() {
+    clearReconnectTimer();
+    manualPeerReset = true;
+    if (peer) {
+      try { peer.destroy(); } catch (_) {}
+      peer = null;
+    }
+    manualPeerReset = false;
+  }
+
+  function schedulePeerReconnect(reason) {
+    if (!cameraActive || manualPeerReset) return;
+    if (reconnectAttempts >= cfg.MAX_RECONNECT_ATTEMPTS) {
+      peerStatusEl.textContent = 'Offline';
+      ui.setStatus(cameraStatusEl, 'error', 'Disconnected');
+      showError(`${reason} Auto-reconnect stopped. Tap "New Code" or reload to retry.`);
+      return;
+    }
+
+    reconnectAttempts += 1;
+    const delay = Math.min(cfg.RECONNECT_DELAY_MS * reconnectAttempts, 10000);
+    peerStatusEl.textContent = `Reconnecting (${reconnectAttempts}/${cfg.MAX_RECONNECT_ATTEMPTS})`;
+    ui.setStatus(cameraStatusEl, 'connecting', 'Reconnecting');
+
+    clearReconnectTimer();
+    reconnectTimer = setTimeout(() => {
+      if (!cameraActive) return;
+      if (peer && !peer.destroyed && peer.disconnected) {
+        try {
+          peer.reconnect();
+          return;
+        } catch (_) {
+          // Fall through to full re-init
+        }
+      }
+      initPeer();
+    }, delay);
+  }
+
+  function removeViewer(viewerId) {
+    const entry = viewers.get(viewerId);
+    if (!entry) return;
+    viewers.delete(viewerId);
+    try { entry.call?.close(); } catch (_) {}
+    try { entry.conn?.close(); } catch (_) {}
+    updateViewerCountUI();
+  }
+
+  function initPeer() {
+    if (typeof window.Peer !== 'function') {
+      showError('PeerJS failed to load. Check your internet connection and reload.');
+      ui.setStatus(cameraStatusEl, 'error', 'Network Error');
+      peerStatusEl.textContent = 'PeerJS missing';
+      return;
+    }
+
+    destroyPeer();
+    const myPeerId = cfg.cameraPeerId(pairingCode);
+    peerStatusEl.textContent = 'Connecting server…';
+    ui.setStatus(cameraStatusEl, 'connecting', 'Connecting');
+
+    peer = new window.Peer(myPeerId, cfg.PEER_OPTIONS);
+
+    peer.on('open', () => {
+      reconnectAttempts = 0;
+      clearError();
+      peerStatusEl.textContent = 'Online';
+      updateViewerCountUI();
+    });
+
+    // When a viewer opens a data connection, the camera calls back with live video.
+    // This way, the viewer NEVER needs to grant camera permission!
+    peer.on('connection', (conn) => {
+      const viewerId = conn.peer;
+
+      // Replace stale entry if the same viewer reconnects.
+      if (viewers.has(viewerId)) {
+        removeViewer(viewerId);
+      }
+
+      const entry = { conn, call: null };
+      viewers.set(viewerId, entry);
+
+      conn.on('open', () => {
+        if (!localStream) return;
+
+        conn.send({
+          type: 'camera-ready',
+          facingMode,
+          hasAudio: localStream.getAudioTracks().length > 0
+        });
+
+        // Start WebRTC media stream (camera -> viewer).
+        const call = peer.call(viewerId, localStream);
+        entry.call = call;
+
+        call.on('close', () => removeViewer(viewerId));
+        call.on('error', () => removeViewer(viewerId));
+
+        ui.setStatus(cameraStatusEl, 'connected', 'Connected');
+        ui.showToast('Viewer connected — streaming live', 'success');
+        updateViewerCountUI();
+      });
+
+      conn.on('close', () => removeViewer(viewerId));
+      conn.on('error', () => removeViewer(viewerId));
+    });
+
+    peer.on('disconnected', () => {
+      if (manualPeerReset || !cameraActive) return;
+      peerStatusEl.textContent = 'Signal lost';
+      schedulePeerReconnect('Lost connection to signaling server.');
+    });
+
+    peer.on('close', () => {
+      if (manualPeerReset || !cameraActive) return;
+      schedulePeerReconnect('Peer connection closed.');
+    });
+
+    peer.on('error', (err) => {
+      const type = err?.type || '';
+
+      if (type === 'unavailable-id') {
+        // Rare collision on public PeerJS cloud: pick a new code and retry automatically.
+        pairingCode = cfg.generatePairingCode();
+        sessionStorage.setItem('recam_camera_code', pairingCode);
+        renderPairingUI();
+        ui.showToast('Code was in use — generated a new one', 'info');
+        initPeer();
+        return;
+      }
+
+      if (type === 'network' || type === 'server-error' || type === 'socket-error' || type === 'socket-closed') {
+        schedulePeerReconnect('Temporary network issue.');
+        return;
+      }
+
+      console.error('PeerJS camera error:', err);
+      showError(`Connection error: ${err?.message || type || 'Unknown error'}`);
+      peerStatusEl.textContent = 'Error';
+    });
+  }
+
+  // ---------- Event Listeners ----------
+
+  flipBtn.addEventListener('click', () => {
+    facingMode = facingMode === 'environment' ? 'user' : 'environment';
+    if (cameraActive) {
+      startCamera();
+    }
+  });
+
+  toggleStreamBtn.addEventListener('click', () => {
+    if (cameraActive) {
+      stopCamera();
+    } else {
+      startCamera();
+    }
+  });
+
+  copyCodeBtn.addEventListener('click', async () => {
+    const ok = await ui.copyText(pairingCode);
+    ui.showToast(ok ? `Copied code: ${pairingCode}` : 'Could not copy code', ok ? 'success' : 'error');
+  });
+
+  copyLinkBtn.addEventListener('click', async () => {
+    const ok = await ui.copyText(buildViewerUrl(pairingCode));
+    ui.showToast(ok ? 'Viewer pairing link copied!' : 'Could not copy link', ok ? 'success' : 'error');
+  });
+
+  newCodeBtn.addEventListener('click', () => {
+    pairingCode = cfg.generatePairingCode();
+    sessionStorage.setItem('recam_camera_code', pairingCode);
+    reconnectAttempts = 0;
+    closeAllViewers();
+    renderPairingUI();
+    ui.showToast(`New code: ${cfg.formatCode(pairingCode)}`, 'info');
+    if (cameraActive) {
+      initPeer();
+    }
+  });
+
+  // Cleanly release hardware & signaling socket when closing tab.
+  window.addEventListener('beforeunload', () => {
+    releaseWakeLock();
+    if (localStream) {
+      localStream.getTracks().forEach((track) => track.stop());
+    }
+    destroyPeer();
+  });
+
+  // ---------- Boot ----------
+
+  if (ui.isInsecureWarningNeeded()) {
+    insecureBanner.classList.remove('hidden');
+  }
+
+  renderPairingUI();
+  startCamera();
+})();

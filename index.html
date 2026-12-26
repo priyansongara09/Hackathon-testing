@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1120" />
+  <title>ReCam — Smart Privacy-First CCTV</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <main class="container stack-lg">
+    <section class="hero">
+      <img class="hero-logo" src="./icons/icon.svg" alt="ReCam Logo" />
+      <div class="hero-badge">Privacy-First &bull; Browser-Only &bull; Zero E-Waste</div>
+      <h1>ReCam</h1>
+      <p>
+        Turn any old smartphone into a smart CCTV camera using only a web browser.
+        Watch live video remotely over encrypted peer-to-peer WebRTC.
+      </p>
+    </section>
+
+    <!-- Primary role picker: old phone = Camera, owner's phone/laptop = Viewer -->
+    <section class="cta-grid" aria-label="Choose device role">
+      <a class="cta-card cta-card-primary" href="./camera.html">
+        <div class="cta-icon" aria-hidden="true">📱</div>
+        <div>
+          <h2>Use this phone as Camera</h2>
+          <p>Stream live video, generate a pairing code &amp; QR code, and keep the screen awake.</p>
+        </div>
+        <span class="btn btn-primary btn-block">Start Camera Node</span>
+      </a>
+
+      <a class="cta-card" href="./viewer.html">
+        <div class="cta-icon" aria-hidden="true">🖥️</div>
+        <div>
+          <h2>Open Viewer Dashboard</h2>
+          <p>Enter a pairing code or scan the QR code to watch the live encrypted feed.</p>
+        </div>
+        <span class="btn btn-secondary btn-block">Open Viewer</span>
+      </a>
+    </section>
+
+    <section class="feature-pills" aria-label="Key features">
+      <span class="pill">🔒 P2P Encrypted WebRTC</span>
+      <span class="pill">⚡ No App Install Needed</span>
+      <span class="pill">📲 PWA Ready</span>
+      <span class="pill">🧠 On-Device AI (Next Phase)</span>
+    </section>
+
+    <div class="privacy-note">
+      <strong>Privacy First:</strong> Live video travels directly between your camera and viewer
+      via encrypted WebRTC (no cloud recording). Face recognition data stays inside your browser.
+    </div>
+  </main>
+
+  <script src="./js/config.js"></script>
+  <script src="./js/ui.js"></script>
+</body>
+</html>

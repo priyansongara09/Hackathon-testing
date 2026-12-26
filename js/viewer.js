@@ -1,0 +1,899 @@
+/**
+ * ReCam Viewer Dashboard (Phases 2 & 3)
+ *
+ * Responsibilities:
+ * 1. Pair with the camera phone over WebRTC via PeerJS (no camera needed on viewer).
+ * 2. Load local face-api.js models from /models and detect/recognize faces ~every 1s.
+ * 3. Manage the browser-local Allow List (add 2–4 photos, compute descriptors, delete).
+ * 4. Label boxes green (<Name>) for known faces and red ("Unknown") for unknown faces.
+ * 5. Trigger loud WebAudio siren + vibration + red banner on unknown faces (30s cooldown).
+ * 6. Save recognition threshold and alarm toggle in localStorage; keep live log lines.
+ */
+
+(() => {
+  const cfg = window.RECAM_CONFIG;
+  const ui = window.RECAM_UI;
+  const storage = window.RECAM_STORAGE;
+  const alerts = window.RECAM_ALERTS;
+  const detector = window.RECAM_DETECTOR;
+
+  // DOM — Header & Status
+  const viewerStatusEl = document.getElementById('viewerStatus');
+  const detectStatusLine = document.getElementById('detectStatusLine');
+  const detectStateText = document.getElementById('detectStateText');
+  const facesDetectedCount = document.getElementById('facesDetectedCount');
+  const insecureBanner = document.getElementById('insecureBanner');
+  const errorBanner = document.getElementById('errorBanner');
+  const unknownAlertBanner = document.getElementById('unknownAlertBanner');
+  const unknownAlertDetail = document.getElementById('unknownAlertDetail');
+  const dismissAlertBtn = document.getElementById('dismissAlertBtn');
+
+  // DOM — Pairing
+  const pairingCard = document.getElementById('pairingCard');
+  const connectForm = document.getElementById('connectForm');
+  const codeInput = document.getElementById('codeInput');
+  const connectBtn = document.getElementById('connectBtn');
+
+  // DOM — Stream
+  const streamCard = document.getElementById('streamCard');
+  const streamSubtitle = document.getElementById('streamSubtitle');
+  const feedBadge = document.getElementById('feedBadge');
+  const videoStage = document.getElementById('videoStage');
+  const remoteVideo = document.getElementById('remoteVideo');
+  const overlayCanvas = document.getElementById('overlayCanvas');
+  const streamPlaceholder = document.getElementById('streamPlaceholder');
+  const placeholderText = document.getElementById('placeholderText');
+  const aiOverlayText = document.getElementById('aiOverlayText');
+  const faceCountChip = document.getElementById('faceCountChip');
+
+  const detectToggleBtn = document.getElementById('detectToggleBtn');
+  const alarmToggleBtn = document.getElementById('alarmToggleBtn');
+  const alarmToggleBtnSettings = document.getElementById('alarmToggleBtnSettings');
+  const testAlarmBtn = document.getElementById('testAlarmBtn');
+  const muteBtn = document.getElementById('muteBtn');
+  const fullscreenBtn = document.getElementById('fullscreenBtn');
+  const reconnectBtn = document.getElementById('reconnectBtn');
+  const disconnectBtn = document.getElementById('disconnectBtn');
+
+  const allowListCountStat = document.getElementById('allowListCountStat');
+  const thresholdStat = document.getElementById('thresholdStat');
+  const cooldownStat = document.getElementById('cooldownStat');
+
+  // DOM — Allow List
+  const modelsReadyBadge = document.getElementById('modelsReadyBadge');
+  const allowListForm = document.getElementById('allowListForm');
+  const personNameInput = document.getElementById('personNameInput');
+  const personPhotosInput = document.getElementById('personPhotosInput');
+  const addPersonBtn = document.getElementById('addPersonBtn');
+  const enrollStatus = document.getElementById('enrollStatus');
+  const allowListContainer = document.getElementById('allowListContainer');
+  const allowListEmpty = document.getElementById('allowListEmpty');
+
+  // DOM — Settings & Log
+  const thresholdSlider = document.getElementById('thresholdSlider');
+  const thresholdValue = document.getElementById('thresholdValue');
+  const recognitionLog = document.getElementById('recognitionLog');
+  const clearLogBtn = document.getElementById('clearLogBtn');
+  const telegramStatusBadge = document.getElementById('telegramStatusBadge');
+  const telegramToggleBtn = document.getElementById('telegramToggleBtn');
+  const testTelegramBtn = document.getElementById('testTelegramBtn');
+  const telegramStatusBanner = document.getElementById('telegramStatusBanner');
+
+  // Runtime state
+  let settings = storage.getSettings();
+  let allowList = [];
+  let targetCode = '';
+  let peer = null;
+  let dataConn = null;
+  let mediaCall = null;
+  let userDisconnected = false;
+  let hasEverConnected = false;
+  let reconnectAttempts = 0;
+  let reconnectTimer = null;
+  let connectTimeoutTimer = null;
+  let cooldownInterval = null;
+  let logInitialized = false;
+  const lastKnownLogAt = new Map(); // Avoid flooding log every second for the same known person
+
+  // ---------- Status & Banner Helpers ----------
+
+  function showError(message) {
+    errorBanner.textContent = message;
+    errorBanner.classList.remove('hidden');
+  }
+
+  function clearError() {
+    errorBanner.textContent = '';
+    errorBanner.classList.add('hidden');
+  }
+
+  function setDetectState(state, label = state) {
+    detectStatusLine.dataset.state = state;
+    detectStateText.textContent = label;
+    if (aiOverlayText) {
+      if (state === 'active') aiOverlayText.textContent = 'AI: Active';
+      else if (state === 'loading') aiOverlayText.textContent = 'AI: Loading…';
+      else if (state === 'paused') aiOverlayText.textContent = 'AI: Paused';
+      else aiOverlayText.textContent = 'AI: Error';
+    }
+  }
+
+  function updateFaceCountUI(count, hasUnknown = false, allKnown = false) {
+    facesDetectedCount.textContent = String(count);
+    faceCountChip.textContent = `${count} face${count === 1 ? '' : 's'}`;
+    faceCountChip.classList.remove('live-chip-accent', 'live-chip-danger', 'live-chip-success');
+    if (count > 0 && hasUnknown) faceCountChip.classList.add('live-chip-danger');
+    else if (count > 0 && allKnown) faceCountChip.classList.add('live-chip-success');
+    else if (count > 0) faceCountChip.classList.add('live-chip-accent');
+  }
+
+  function addLogLine(message, kind = 'info') {
+    if (!logInitialized) {
+      recognitionLog.innerHTML = '';
+      logInitialized = true;
+    }
+
+    const row = document.createElement('div');
+    row.className = 'log-entry';
+    row.dataset.kind = kind;
+
+    const text = document.createElement('span');
+    text.textContent = message;
+
+    const time = document.createElement('span');
+    time.className = 'log-time';
+    time.textContent = new Date().toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    });
+
+    row.append(text, time);
+    recognitionLog.prepend(row);
+
+    while (recognitionLog.children.length > cfg.MAX_RECENT_LOG_ITEMS) {
+      recognitionLog.lastElementChild.remove();
+    }
+  }
+
+  function updateCooldownUI() {
+    const remMs = alerts.getCooldownRemainingMs();
+    if (remMs <= 0) {
+      cooldownStat.textContent = 'Ready';
+      if (cooldownInterval) {
+        clearInterval(cooldownInterval);
+        cooldownInterval = null;
+      }
+      return;
+    }
+    const sec = Math.ceil(remMs / 1000);
+    cooldownStat.textContent = `${sec}s wait`;
+    unknownAlertDetail.textContent = settings.alarmEnabled
+      ? `Alarm active — next repeat allowed in ${sec}s`
+      : `Alarm muted — banner cooldown ${sec}s`;
+  }
+
+  function startCooldownTicker() {
+    updateCooldownUI();
+    if (cooldownInterval) return;
+    cooldownInterval = setInterval(updateCooldownUI, 1000);
+  }
+
+  function updateAlarmButtons() {
+    const on = settings.alarmEnabled;
+    alarmToggleBtn.textContent = on ? '🔔 Alarm: ON' : '🔕 Alarm: OFF';
+    alarmToggleBtn.className = on ? 'btn btn-active' : 'btn btn-secondary';
+    alarmToggleBtnSettings.textContent = on ? '🔔 Alarm Sound: ON' : '🔕 Alarm Sound: OFF';
+    alarmToggleBtnSettings.className = on ? 'btn btn-active' : 'btn btn-secondary';
+  }
+
+  function updateThresholdUI() {
+    const val = Number(settings.distanceThreshold).toFixed(2);
+    thresholdSlider.value = val;
+    thresholdValue.textContent = val;
+    thresholdStat.textContent = val;
+    detector.setThreshold(settings.distanceThreshold);
+  }
+
+  function updateDetectionButton() {
+    const on = detector.isEnabled();
+    detectToggleBtn.textContent = on ? '🧠 Detection: ON' : '🧠 Detection: OFF';
+    detectToggleBtn.className = on ? 'btn btn-active' : 'btn btn-secondary';
+  }
+
+  function updateMuteButton() {
+    muteBtn.textContent = remoteVideo.muted ? '🔇 Unmute Audio' : '🔊 Mute Audio';
+  }
+
+  // ---------- Allow List Rendering & Enrollment ----------
+
+  function renderAllowList() {
+    allowListContainer.innerHTML = '';
+    allowListCountStat.textContent = `${allowList.length} ${allowList.length === 1 ? 'person' : 'people'}`;
+    allowListEmpty.classList.toggle('hidden', allowList.length > 0);
+
+    allowList.forEach((person) => {
+      const card = document.createElement('div');
+      card.className = 'person-card';
+
+      const info = document.createElement('div');
+      info.className = 'person-info';
+
+      const img = document.createElement('img');
+      img.className = 'person-avatar';
+      img.alt = person.name;
+      img.src = (person.photoThumbs && person.photoThumbs[0]) || './icons/icon.svg';
+
+      const textWrap = document.createElement('div');
+      textWrap.style.minWidth = '0';
+
+      const nameEl = document.createElement('div');
+      nameEl.className = 'person-name';
+      nameEl.textContent = person.name;
+
+      const metaEl = document.createElement('div');
+      metaEl.className = 'person-meta';
+      const count = (person.descriptors || []).length;
+      metaEl.textContent = `${count} face photo${count === 1 ? '' : 's'} saved`;
+
+      textWrap.append(nameEl, metaEl);
+      info.append(img, textWrap);
+
+      const delBtn = document.createElement('button');
+      delBtn.className = 'btn btn-danger btn-sm';
+      delBtn.type = 'button';
+      delBtn.textContent = 'Delete';
+      delBtn.addEventListener('click', async () => {
+        try {
+          await storage.deletePerson(person.id);
+          allowList = await storage.getPeople();
+          detector.setAllowList(allowList);
+          renderAllowList();
+          addLogLine(`Removed "${person.name}" from Allow List`, 'info');
+          ui.showToast(`Deleted ${person.name}`, 'info');
+        } catch (err) {
+          ui.showToast('Could not delete person', 'error');
+        }
+      });
+
+      card.append(info, delBtn);
+      allowListContainer.append(card);
+    });
+  }
+
+  function loadImageFromFile(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        resolve(img);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error(`Could not read image "${file.name}".`));
+      };
+      img.src = url;
+    });
+  }
+
+  function showEnrollStatus(message, kind = 'info') {
+    enrollStatus.textContent = message;
+    enrollStatus.className = 'banner';
+    if (kind === 'error') enrollStatus.classList.add('banner-error');
+    if (kind === 'success') enrollStatus.classList.add('banner-success');
+    if (kind === 'warn') enrollStatus.classList.add('banner-warn');
+  }
+
+  async function handleAddPerson(event) {
+    event.preventDefault();
+    alerts.unlockAudio();
+
+    const name = personNameInput.value.trim();
+    const files = Array.from(personPhotosInput.files || []);
+
+    if (!name) {
+      showEnrollStatus('Please enter a name for this person.', 'error');
+      return;
+    }
+    if (files.length < cfg.MIN_PHOTOS_PER_PERSON) {
+      showEnrollStatus('Please select 2–4 clear photos of this person.', 'error');
+      return;
+    }
+    if (files.length > cfg.MAX_PHOTOS_PER_PERSON) {
+      showEnrollStatus(`Please select at most ${cfg.MAX_PHOTOS_PER_PERSON} photos per person.`, 'error');
+      return;
+    }
+
+    addPersonBtn.disabled = true;
+    const descriptors = [];
+    const thumbs = [];
+    let skipped = 0;
+
+    try {
+      showEnrollStatus('Loading face recognition models from /models…', 'info');
+      await ensureModelsLoaded();
+
+      for (let i = 0; i < files.length; i++) {
+        showEnrollStatus(`Processing photo ${i + 1} of ${files.length}…`, 'info');
+        try {
+          const img = await loadImageFromFile(files[i]);
+          const result = await detector.extractFaceFromImage(img);
+          descriptors.push(result.descriptor);
+          thumbs.push(result.thumbnail);
+        } catch (photoErr) {
+          skipped += 1;
+          console.warn(`Skipped photo ${files[i].name}:`, photoErr.message);
+        }
+      }
+
+      if (descriptors.length === 0) {
+        showEnrollStatus(
+          'No clear face was detected in those photos. Use bright, front-facing photos and try again.',
+          'error'
+        );
+        return;
+      }
+
+      await storage.savePerson({ name, descriptors, photoThumbs: thumbs });
+      allowList = await storage.getPeople();
+      detector.setAllowList(allowList);
+      renderAllowList();
+
+      personNameInput.value = '';
+      personPhotosInput.value = '';
+
+      const note =
+        skipped > 0
+          ? `Saved "${name}" with ${descriptors.length} photo(s) (${skipped} skipped — no clear face).`
+          : `Saved "${name}" with ${descriptors.length} face photo(s)!`;
+      showEnrollStatus(note, 'success');
+      addLogLine(`Added "${name}" to Allow List (${descriptors.length} photos)`, 'known');
+      ui.showToast(`Added ${name} to Allow List`, 'success');
+    } catch (err) {
+      console.error('Allow list enrollment error:', err);
+      showEnrollStatus(err?.message || 'Failed to compute face descriptors.', 'error');
+    } finally {
+      addPersonBtn.disabled = false;
+    }
+  }
+
+  // ---------- Model Loading & Recognition Handling ----------
+
+  async function ensureModelsLoaded() {
+    if (detector.isLoaded()) {
+      modelsReadyBadge.textContent = 'Models: ready';
+      return true;
+    }
+
+    setDetectState('loading', 'loading');
+    modelsReadyBadge.textContent = 'Models: loading';
+    await detector.loadModels(cfg.MODELS_URL);
+    modelsReadyBadge.textContent = 'Models: ready';
+    return true;
+  }
+
+  function handleDetectionResults(results) {
+    const hasUnknown = results.some((r) => !r.isKnown);
+    const allKnown = results.length > 0 && !hasUnknown;
+    updateFaceCountUI(results.length, hasUnknown, allKnown);
+
+    // Log known faces (throttled per person every 10s so the log stays readable).
+    const now = Date.now();
+    results.forEach((r) => {
+      if (r.isKnown) {
+        const last = lastKnownLogAt.get(r.name) || 0;
+        if (now - last > 10000) {
+          lastKnownLogAt.set(r.name, now);
+          addLogLine(`Known: ${r.name} (dist ${r.distance.toFixed(2)})`, 'known');
+        }
+      }
+    });
+
+    if (hasUnknown) {
+      const outcome = alerts.triggerUnknownAlarm({ alarmEnabled: settings.alarmEnabled });
+      unknownAlertBanner.classList.remove('hidden');
+      startCooldownTicker();
+
+      if (outcome.triggered) {
+        const soundNote = settings.alarmEnabled ? 'alarm triggered' : 'alarm muted';
+        addLogLine(`Unknown person detected — ${soundNote}`, 'unknown');
+        const unknownCount = results.filter((r) => !r.isKnown).length || 1;
+        dispatchUnknownTelegramAlert(unknownCount);
+      }
+    }
+  }
+
+  async function ensureDetectionRunning() {
+    if (!detector.isEnabled()) {
+      setDetectState('paused', 'paused');
+      updateFaceCountUI(0);
+      return;
+    }
+
+    try {
+      await ensureModelsLoaded();
+      if (!detector.isEnabled() || !remoteVideo.srcObject) {
+        setDetectState('active', 'ready (waiting for video)');
+        return;
+      }
+
+      setDetectState('active', 'active');
+      detector.start(remoteVideo, overlayCanvas, {
+        onResult: handleDetectionResults,
+        onError: () => {
+          setDetectState('error', 'error');
+        }
+      });
+    } catch (err) {
+      console.error('Model load error:', err);
+      modelsReadyBadge.textContent = 'Models: error';
+      setDetectState('error', 'error');
+      showError(err?.message || 'Could not load face detection models from /models.');
+    }
+  }
+
+  // ---------- Timers & Session Cleanup ----------
+
+  function clearTimers() {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (connectTimeoutTimer) {
+      clearTimeout(connectTimeoutTimer);
+      connectTimeoutTimer = null;
+    }
+  }
+
+  function cleanupSession() {
+    clearTimers();
+    detector.stop();
+    updateFaceCountUI(0);
+    if (mediaCall) {
+      try { mediaCall.close(); } catch (_) {}
+      mediaCall = null;
+    }
+    if (dataConn) {
+      try { dataConn.close(); } catch (_) {}
+      dataConn = null;
+    }
+    if (peer) {
+      try { peer.destroy(); } catch (_) {}
+      peer = null;
+    }
+    remoteVideo.srcObject = null;
+  }
+
+  function showPairingView() {
+    streamCard.classList.add('hidden');
+    pairingCard.classList.remove('hidden');
+    connectBtn.disabled = false;
+  }
+
+  function showStreamView(code) {
+    pairingCard.classList.add('hidden');
+    streamCard.classList.remove('hidden');
+    streamSubtitle.textContent = `Camera code: ${cfg.formatCode(code)}`;
+    streamPlaceholder.classList.remove('hidden');
+  }
+
+  // ---------- Auto-Reconnect ----------
+
+  function scheduleReconnect(reason) {
+    if (userDisconnected || !targetCode) return;
+
+    if (reconnectAttempts >= cfg.MAX_RECONNECT_ATTEMPTS) {
+      ui.setStatus(viewerStatusEl, 'error', 'Disconnected');
+      feedBadge.textContent = 'Offline';
+      placeholderText.textContent = 'Connection lost. Tap Reconnect to try again.';
+      streamPlaceholder.classList.remove('hidden');
+      showError(`${reason} Auto-reconnect reached max attempts.`);
+      return;
+    }
+
+    reconnectAttempts += 1;
+    const delay = Math.min(cfg.RECONNECT_DELAY_MS * reconnectAttempts, 10000);
+    ui.setStatus(viewerStatusEl, 'connecting', 'Reconnecting');
+    feedBadge.textContent = `Retry ${reconnectAttempts}/${cfg.MAX_RECONNECT_ATTEMPTS}`;
+    placeholderText.textContent = `${reason} Reconnecting in ${Math.round(delay / 1000)}s…`;
+    streamPlaceholder.classList.remove('hidden');
+
+    clearTimers();
+    reconnectTimer = setTimeout(() => {
+      if (!userDisconnected && targetCode) {
+        connectToCamera(targetCode, { isRetry: true });
+      }
+    }, delay);
+  }
+
+  // ---------- WebRTC Connection ----------
+
+  function connectToCamera(rawCode, { isRetry = false } = {}) {
+    alerts.unlockAudio();
+
+    const clean = cfg.normalizeCode(rawCode);
+    if (clean.length !== cfg.PAIRING_CODE_LENGTH) {
+      showError(`Please enter a valid ${cfg.PAIRING_CODE_LENGTH}-character pairing code.`);
+      return;
+    }
+
+    if (typeof window.Peer !== 'function') {
+      showError('PeerJS failed to load. Check your internet connection and reload.');
+      return;
+    }
+
+    clearError();
+    cleanupSession();
+
+    targetCode = clean;
+    userDisconnected = false;
+    if (!isRetry) {
+      reconnectAttempts = 0;
+      hasEverConnected = false;
+    }
+
+    showStreamView(clean);
+    ui.setStatus(viewerStatusEl, 'connecting', isRetry ? 'Reconnecting' : 'Connecting');
+    feedBadge.textContent = isRetry ? `Retry ${reconnectAttempts}` : 'Connecting';
+    placeholderText.textContent = 'Contacting camera phone…';
+
+    const expectedCameraId = cfg.cameraPeerId(clean);
+    peer = new window.Peer(undefined, cfg.PEER_OPTIONS);
+
+    connectTimeoutTimer = setTimeout(() => {
+      if (!mediaCall && !userDisconnected) {
+        if (hasEverConnected) {
+          scheduleReconnect('Timed out waiting for camera.');
+        } else {
+          cleanupSession();
+          ui.setStatus(viewerStatusEl, 'error', 'Not Found');
+          showPairingView();
+          showError('Could not reach camera. Confirm the camera page is open and the code matches.');
+        }
+      }
+    }, 12000);
+
+    peer.on('open', () => {
+      dataConn = peer.connect(expectedCameraId, { reliable: true });
+
+      dataConn.on('open', () => {
+        placeholderText.textContent = 'Paired! Starting encrypted video stream…';
+        ui.setStatus(viewerStatusEl, 'connected', 'Connected');
+        feedBadge.textContent = 'Paired';
+      });
+
+      dataConn.on('data', (msg) => {
+        if (msg?.type === 'camera-ready' && msg.hasAudio === false) {
+          muteBtn.disabled = true;
+          muteBtn.textContent = '🔇 No Camera Mic';
+        } else if (msg?.type === 'camera-ready') {
+          muteBtn.disabled = false;
+          updateMuteButton();
+        }
+      });
+
+      dataConn.on('close', () => {
+        if (!userDisconnected) scheduleReconnect('Camera connection closed.');
+      });
+
+      dataConn.on('error', () => {
+        if (!userDisconnected) scheduleReconnect('Data channel interrupted.');
+      });
+    });
+
+    peer.on('call', (call) => {
+      if (call.peer !== expectedCameraId) {
+        call.close();
+        return;
+      }
+
+      mediaCall = call;
+      call.answer();
+
+      call.on('stream', (remoteStream) => {
+        clearTimers();
+        hasEverConnected = true;
+        reconnectAttempts = 0;
+
+        remoteVideo.srcObject = remoteStream;
+        remoteVideo.muted = true; // Autoplay-safe default on mobile browsers
+        updateMuteButton();
+
+        remoteVideo.play().catch(() => {
+          ui.showToast('Tap the video to start playback', 'info');
+        });
+
+        streamPlaceholder.classList.add('hidden');
+        ui.setStatus(viewerStatusEl, 'streaming', 'Streaming');
+        feedBadge.textContent = 'LIVE';
+        addLogLine(`Connected to camera ${cfg.formatCode(clean)}`, 'info');
+        ui.showToast('Live feed connected', 'success');
+
+        if (remoteVideo.readyState >= 2) {
+          ensureDetectionRunning();
+        } else {
+          remoteVideo.addEventListener('loadeddata', () => ensureDetectionRunning(), { once: true });
+          remoteVideo.addEventListener('playing', () => ensureDetectionRunning(), { once: true });
+        }
+      });
+
+      call.on('close', () => {
+        if (!userDisconnected) scheduleReconnect('Video stream stopped.');
+      });
+
+      call.on('error', () => {
+        if (!userDisconnected) scheduleReconnect('Video stream error.');
+      });
+    });
+
+    peer.on('disconnected', () => {
+      if (!userDisconnected) scheduleReconnect('Lost signaling server.');
+    });
+
+    peer.on('error', (err) => {
+      const type = err?.type || '';
+      if (type === 'peer-unavailable') {
+        clearTimers();
+        if (hasEverConnected) {
+          scheduleReconnect('Camera went offline.');
+        } else {
+          cleanupSession();
+          ui.setStatus(viewerStatusEl, 'error', 'Not Found');
+          showPairingView();
+          showError(`No active camera found for code "${cfg.formatCode(clean)}". Check the code on the camera phone.`);
+        }
+        return;
+      }
+
+      if (type === 'network' || type === 'server-error' || type === 'socket-error' || type === 'socket-closed') {
+        scheduleReconnect('Network interrupted.');
+        return;
+      }
+
+      console.error('PeerJS viewer error:', err);
+      showError(`Connection error: ${err?.message || type || 'Unknown error'}`);
+    });
+  }
+
+  function disconnectViewer() {
+    userDisconnected = true;
+    targetCode = '';
+    alerts.stopAlarm();
+    unknownAlertBanner.classList.add('hidden');
+    cleanupSession();
+    clearError();
+    ui.setStatus(viewerStatusEl, 'idle', 'Not Connected');
+    setDetectState(detector.isLoaded() ? 'active' : 'loading', detector.isLoaded() ? 'ready (waiting for video)' : 'loading');
+    showPairingView();
+  }
+
+  function updateTelegramUI() {
+    if (!telegramToggleBtn) return;
+    const on = Boolean(settings.telegramEnabled);
+    telegramToggleBtn.textContent = on ? '📲 Telegram Alerts: ON' : '📲 Telegram Alerts: OFF';
+    telegramToggleBtn.className = on ? 'btn btn-active' : 'btn btn-secondary';
+    if (telegramStatusBadge && telegramStatusBadge.textContent.startsWith('Telegram: ')) {
+      if (!on) telegramStatusBadge.textContent = 'Telegram: Paused';
+      else if (telegramStatusBadge.textContent === 'Telegram: Paused') {
+        telegramStatusBadge.textContent = 'Telegram: Ready';
+      }
+    }
+  }
+
+  function showTelegramStatus(message, kind = 'info', badgeText = null) {
+    if (telegramStatusBadge && badgeText) {
+      telegramStatusBadge.textContent = badgeText;
+    }
+    if (!telegramStatusBanner) return;
+    telegramStatusBanner.textContent = message;
+    telegramStatusBanner.className = 'banner';
+    if (kind === 'error') telegramStatusBanner.classList.add('banner-error');
+    if (kind === 'success') telegramStatusBanner.classList.add('banner-success');
+    if (kind === 'warn') telegramStatusBanner.classList.add('banner-warn');
+  }
+
+  async function dispatchUnknownTelegramAlert(unknownCount) {
+    if (!settings.telegramEnabled) {
+      showTelegramStatus('Unknown detected, Telegram auto-alerts are OFF.', 'warn', 'Telegram: Paused');
+      return;
+    }
+
+    showTelegramStatus('Capturing snapshot and sending Telegram alert…', 'info', 'Telegram: Sending…');
+    const result = await alerts.sendUnknownTelegramAlert(remoteVideo, {
+      enabled: settings.telegramEnabled,
+      unknownCount
+    });
+
+    if (result.ok) {
+      const kb = result.bytes ? ` (${Math.round(result.bytes / 1024)} KB)` : '';
+      showTelegramStatus(`Telegram alert sent with snapshot${kb}.`, 'success', 'Telegram: Sent');
+      addLogLine(`Telegram alert sent${kb}`, 'unknown');
+      ui.showToast('Telegram alert sent', 'success');
+    } else if (!result.skipped && result.error) {
+      showTelegramStatus(`Telegram error: ${result.error}`, 'error', 'Telegram: Error');
+      addLogLine(`Telegram failed: ${result.error}`, 'unknown');
+      ui.showToast('Telegram alert failed', 'error');
+    }
+  }
+
+  function toggleTelegram() {
+    settings = storage.saveSettings({ telegramEnabled: !settings.telegramEnabled });
+    updateTelegramUI();
+    ui.showToast(settings.telegramEnabled ? 'Telegram alerts enabled' : 'Telegram alerts paused', 'info');
+  }
+  function toggleAlarm() {
+    alerts.unlockAudio();
+    settings = storage.saveSettings({ alarmEnabled: !settings.alarmEnabled });
+    if (!settings.alarmEnabled) {
+      alerts.stopAlarm();
+    }
+    updateAlarmButtons();
+    updateTelegramUI();
+    ui.showToast(settings.alarmEnabled ? 'Alarm enabled' : 'Alarm muted', 'info');
+  }
+
+  // ---------- Event Listeners ----------
+
+  codeInput.addEventListener('input', () => {
+    codeInput.value = cfg.normalizeCode(codeInput.value);
+  });
+
+  connectForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    connectToCamera(codeInput.value);
+  });
+
+  allowListForm.addEventListener('submit', handleAddPerson);
+
+  thresholdSlider.addEventListener('input', () => {
+    const nextVal = parseFloat(thresholdSlider.value);
+    settings = storage.saveSettings({ distanceThreshold: nextVal });
+    updateThresholdUI();
+  });
+
+  detectToggleBtn.addEventListener('click', () => {
+    const next = !detector.isEnabled();
+    detector.setEnabled(next);
+    updateDetectionButton();
+    if (next && remoteVideo.srcObject) {
+      ensureDetectionRunning();
+    } else if (!next) {
+      setDetectState('paused', 'paused');
+      updateFaceCountUI(0);
+    }
+  });
+
+  alarmToggleBtn.addEventListener('click', toggleAlarm);
+  alarmToggleBtnSettings.addEventListener('click', toggleAlarm);
+
+  if (telegramToggleBtn) {
+    telegramToggleBtn.addEventListener('click', toggleTelegram);
+  }
+
+  if (testTelegramBtn) {
+    testTelegramBtn.addEventListener('click', async () => {
+      testTelegramBtn.disabled = true;
+      showTelegramStatus('Sending test alert to /api/alert…', 'info', 'Telegram: Sending…');
+      const hasLive = Boolean(remoteVideo.srcObject && remoteVideo.readyState >= 2);
+      const result = await alerts.sendTelegramAlert({
+        videoEl: remoteVideo,
+        eventType: 'test',
+        message: hasLive
+          ? 'Test alert from ReCam Viewer (live camera snapshot).'
+          : 'Test alert from ReCam Viewer (no camera connected - test frame).',
+        enabled: true,
+        force: true
+      });
+      testTelegramBtn.disabled = false;
+
+      if (result.ok) {
+        const kb = result.bytes ? ` (${Math.round(result.bytes / 1024)} KB)` : '';
+        showTelegramStatus(`Test alert delivered to Telegram${kb}!`, 'success', 'Telegram: Sent');
+        addLogLine(`Telegram test alert sent${kb}`, 'info');
+        ui.showToast('Test alert sent to Telegram', 'success');
+      } else if (result.error) {
+        showTelegramStatus(`Telegram error: ${result.error}`, 'error', 'Telegram: Error');
+        addLogLine(`Telegram test failed: ${result.error}`, 'unknown');
+        ui.showToast('Telegram test failed', 'error');
+      }
+    });
+  }
+  testAlarmBtn.addEventListener('click', () => {
+    alerts.unlockAudio();
+    alerts.playSiren(1800);
+    ui.showToast('Playing test alarm siren', 'info');
+  });
+
+  dismissAlertBtn.addEventListener('click', () => {
+    alerts.stopAlarm();
+    unknownAlertBanner.classList.add('hidden');
+  });
+
+  clearLogBtn.addEventListener('click', () => {
+    recognitionLog.innerHTML = '';
+    logInitialized = false;
+    addLogLine('Log cleared', 'info');
+  });
+
+  window.addEventListener('resize', () => detector.clearOverlay(overlayCanvas));
+  document.addEventListener('fullscreenchange', () => detector.clearOverlay(overlayCanvas));
+
+  muteBtn.addEventListener('click', () => {
+    alerts.unlockAudio();
+    remoteVideo.muted = !remoteVideo.muted;
+    if (!remoteVideo.muted) {
+      remoteVideo.play().catch(() => {});
+    }
+    updateMuteButton();
+  });
+
+  fullscreenBtn.addEventListener('click', async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (videoStage.requestFullscreen) {
+        await videoStage.requestFullscreen();
+      } else if (remoteVideo.webkitEnterFullscreen) {
+        remoteVideo.webkitEnterFullscreen();
+      }
+    } catch (_) {
+      ui.showToast('Fullscreen is not supported on this browser', 'info');
+    }
+  });
+
+  reconnectBtn.addEventListener('click', () => {
+    if (targetCode) connectToCamera(targetCode);
+  });
+
+  disconnectBtn.addEventListener('click', disconnectViewer);
+
+  window.addEventListener('beforeunload', () => {
+    userDisconnected = true;
+    alerts.stopAlarm();
+    cleanupSession();
+  });
+
+  // ---------- Boot ----------
+
+  (async function init() {
+    if (ui.isInsecureWarningNeeded()) {
+      insecureBanner.classList.remove('hidden');
+    }
+
+    updateAlarmButtons();
+    updateTelegramUI();
+    updateThresholdUI();
+    updateDetectionButton();
+    updateCooldownUI();
+
+    // Load saved allow list from IndexedDB / localStorage fallback.
+    allowList = await storage.getPeople();
+    detector.setAllowList(allowList);
+    renderAllowList();
+
+    // Eagerly load all 3 local face models so Allow List & live feed are ready fast.
+    ensureModelsLoaded()
+      .then(() => {
+        if (!remoteVideo.srcObject) {
+          setDetectState('active', 'ready (waiting for video)');
+        }
+      })
+      .catch((err) => {
+        console.error('Initial model preload failed:', err);
+        modelsReadyBadge.textContent = 'Models: error';
+        setDetectState('error', 'error');
+        showError(err?.message || 'Could not load face-api.js models from /models.');
+      });
+
+    // Auto-fill and auto-connect if user scanned the camera's QR code (?code=XXXXXX).
+    const params = new URLSearchParams(window.location.search);
+    const urlCode = cfg.normalizeCode(params.get('code'));
+    if (urlCode) {
+      codeInput.value = urlCode;
+      if (urlCode.length === cfg.PAIRING_CODE_LENGTH) {
+        setTimeout(() => connectToCamera(urlCode), 150);
+      }
+    }
+  })();
+})();

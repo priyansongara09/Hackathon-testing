@@ -1,0 +1,22 @@
+# Environment variables (NEVER commit secrets)
+.env
+.env.local
+.env.*.local
+.env.production
+.env.development
+
+# Dependencies & build artifacts
+node_modules/
+.vercel/
+dist/
+build/
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1120" />
+  <title>ReCam Viewer Dashboard</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="./css/styles.css?v=4" />
+</head>
+<body>
+  <main class="container stack">
+    <header class="topbar">
+      <a class="back-link" href="./index.html">&larr; Home</a>
+      <div class="brand">
+        <img src="./icons/icon.svg" alt="" />
+        <span>ReCam Viewer</span>
+      </div>
+      <div id="viewerStatus" class="status-badge" data-state="idle">
+        <span class="status-dot"></span>
+        <span class="status-text">Not Connected</span>
+      </div>
+    </header>
+
+    <!-- Always-visible live face detection status bar -->
+    <section class="status-strip" aria-live="polite">
+      <div class="status-pill-inline" id="detectStatusLine" data-state="loading">
+        <span>Face detection:</span>
+        <strong id="detectStateText">loading</strong>
+      </div>
+      <div>
+        <span>Faces detected: </span>
+        <strong id="facesDetectedCount">0</strong>
+      </div>
+    </section>
+
+    <!-- Red alert banner shown when an unknown person is detected -->
+    <div id="unknownAlertBanner" class="alert-banner-red hidden" role="alert">
+      <div>
+        <strong>🚨 UNKNOWN PERSON DETECTED!</strong>
+        <div class="small" id="unknownAlertDetail">Alarm triggered — next repeat in 30s</div>
+      </div>
+      <button id="dismissAlertBtn" class="btn btn-secondary btn-sm" type="button">
+        Silence / Dismiss
+      </button>
+    </div>
+
+    <div id="insecureBanner" class="banner banner-warn hidden">
+      <strong>Local File Notice:</strong> Open this page over <code>http://localhost</code> or
+      HTTPS (Vercel) so WebRTC and PWA features work properly.
+    </div>
+
+    <div id="errorBanner" class="banner banner-error hidden" role="alert"></div>
+
+    <!-- Pairing Card -->
+    <section id="pairingCard" class="card stack">
+      <div>
+        <h2 class="card-title">Connect to Your ReCam Phone</h2>
+        <p class="card-subtitle">
+          Enter the 6-character pairing code shown on your camera phone (or scan its QR code to auto-fill).
+        </p>
+      </div>
+
+      <form id="connectForm" class="stack" autocomplete="off">
+        <input
+          id="codeInput"
+          class="code-input"
+          type="text"
+          maxlength="7"
+          placeholder="A7K9M2"
+          aria-label="6-character pairing code"
+          required
+        />
+        <button id="connectBtn" class="btn btn-primary btn-block" type="submit">
+          📡 Connect to Camera
+        </button>
+      </form>
+    </section>
+
+    <!-- Live Video Feed Card -->
+    <section id="streamCard" class="card stack hidden">
+      <div class="row-between">
+        <div>
+          <h2 class="card-title">Live Feed</h2>
+          <p class="card-subtitle" id="streamSubtitle">Camera code: --- ---</p>
+        </div>
+        <div class="live-chip">
+          <span class="dot"></span>
+          <span id="feedBadge">Connecting</span>
+        </div>
+      </div>
+
+      <div id="videoStage" class="video-stage">
+        <!-- Starts muted so mobile browsers allow instant autoplay -->
+        <video id="remoteVideo" autoplay playsinline muted></video>
+        <!-- Canvas overlay for face-api.js bounding boxes & labels -->
+        <canvas id="overlayCanvas" class="overlay-canvas"></canvas>
+
+        <div class="video-overlay-top">
+          <div class="live-chip" id="aiOverlayChip">
+            <span id="aiOverlayText">AI: Loading&hellip;</span>
+          </div>
+          <div class="live-chip" id="faceCountChip">0 faces</div>
+        </div>
+
+        <div id="streamPlaceholder" class="video-placeholder">
+          <div class="icon" aria-hidden="true">📡</div>
+          <div id="placeholderText">Waiting for camera video stream&hellip;</div>
+        </div>
+      </div>
+
+      <div class="btn-grid">
+        <button id="detectToggleBtn" class="btn btn-active" type="button">🧠 Detection: ON</button>
+        <button id="alarmToggleBtn" class="btn btn-active" type="button">🔔 Alarm: ON</button>
+        <button id="muteBtn" class="btn btn-secondary" type="button">🔇 Unmute Audio</button>
+        <button id="fullscreenBtn" class="btn btn-secondary" type="button">⛶ Fullscreen</button>
+        <button id="reconnectBtn" class="btn btn-secondary" type="button">🔄 Reconnect</button>
+        <button id="disconnectBtn" class="btn btn-danger" type="button">✕ Disconnect</button>
+      </div>
+
+      <div class="meta-row">
+        <div class="meta-item">
+          <div class="meta-label">Allow List</div>
+          <div id="allowListCountStat" class="meta-value">0 people</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">Match Threshold</div>
+          <div id="thresholdStat" class="meta-value">0.50</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">Alarm Cooldown</div>
+          <div id="cooldownStat" class="meta-value">Ready</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Allow List Management Card (works even before connecting a camera) -->
+    <section class="card stack">
+      <div class="row-between">
+        <div>
+          <h2 class="card-title">Allow List (Known People)</h2>
+          <p class="card-subtitle">
+            Upload 2&ndash;4 clear front-facing photos per person. Face descriptors are computed and
+            stored only inside this browser.
+          </p>
+        </div>
+        <span class="pill" id="modelsReadyBadge">Models: loading</span>
+      </div>
+
+      <form id="allowListForm" class="stack">
+        <div>
+          <label class="field-label" for="personNameInput">Person Name</label>
+          <input
+            id="personNameInput"
+            class="text-input"
+            type="text"
+            placeholder="e.g., Mom, Dad, Amit"
+            maxlength="40"
+            required
+          />
+        </div>
+
+        <div>
+          <label class="field-label" for="personPhotosInput">Photos (2&ndash;4 recommended, max 4)</label>
+          <input
+            id="personPhotosInput"
+            class="file-input"
+            type="file"
+            accept="image/*"
+            multiple
+            required
+          />
+        </div>
+
+        <button id="addPersonBtn" class="btn btn-primary" type="submit">
+          ➕ Save to Allow List
+        </button>
+
+        <div id="enrollStatus" class="banner hidden" role="status"></div>
+      </form>
+
+      <div id="allowListContainer" class="allowlist-grid"></div>
+      <p id="allowListEmpty" class="muted small text-center">
+        No known people added yet. Any detected face will be marked <strong>Unknown</strong> (red).
+      </p>
+    </section>
+
+    <!-- Recognition Settings & Alarm Card -->
+    <section class="card stack">
+      <div>
+        <h2 class="card-title">Recognition &amp; Alarm Settings</h2>
+        <p class="card-subtitle">
+          Tune how strict face matching is and control the WebAudio siren alarm.
+        </p>
+      </div>
+
+      <div class="slider-row">
+        <div class="row-between">
+          <label class="field-label" for="thresholdSlider" style="margin: 0;">
+            Face Match Distance Threshold
+          </label>
+          <strong id="thresholdValue">0.50</strong>
+        </div>
+        <input
+          id="thresholdSlider"
+          type="range"
+          min="0.30"
+          max="0.70"
+          step="0.05"
+          value="0.50"
+        />
+        <div class="row-between small muted">
+          <span>0.30 (Stricter)</span>
+          <span>0.50 (Default)</span>
+          <span>0.70 (Relaxed)</span>
+        </div>
+      </div>
+
+      <div class="btn-grid">
+        <button id="alarmToggleBtnSettings" class="btn btn-active" type="button">
+          🔔 Alarm Sound: ON
+        </button>
+        <button id="testAlarmBtn" class="btn btn-secondary" type="button">
+          🔊 Test Siren Alarm
+        </button>
+      </div>
+      <div class="row-between" style="margin-top: 4px;">
+        <div>
+          <div class="field-label" style="margin: 0;">Telegram Snapshot Alerts</div>
+          <div class="small muted">Sends JPEG snapshot via <code>/api/alert</code> (30s cooldown, token kept server-side).</div>
+        </div>
+        <span class="pill" id="telegramStatusBadge">Telegram: Ready</span>
+      </div>
+
+      <div class="btn-grid">
+        <button id="telegramToggleBtn" class="btn btn-active" type="button">
+          📲 Telegram Alerts: ON
+        </button>
+        <button id="testTelegramBtn" class="btn btn-secondary" type="button">
+          📤 Send Test Alert
+        </button>
+      </div>
+      <div id="telegramStatusBanner" class="banner hidden" role="status"></div>
+    </section>
+
+    <!-- Live Recognition Log (Known & Unknown lines) -->
+    <section class="card stack">
+      <div class="row-between">
+        <div>
+          <h2 class="card-title">Recognition Log</h2>
+          <p class="card-subtitle">Live detections (green = known, red = unknown).</p>
+        </div>
+        <button id="clearLogBtn" class="btn btn-secondary btn-sm" type="button">Clear</button>
+      </div>
+      <div id="recognitionLog" class="log-list">
+        <div class="log-entry" data-kind="info">
+          <span>Waiting for camera stream and face detections&hellip;</span>
+          <span class="log-time">--:--:--</span>
+        </div>
+      </div>
+    </section>
+
+    <div class="privacy-note">
+      <strong>Privacy Note:</strong> Video is peer-to-peer and encrypted by WebRTC.
+      Face models load locally from <code>/models</code>, and all face descriptors stay inside
+      this browser &mdash; nothing is uploaded to any server.
+    </div>
+  </main>
+
+  <!-- PeerJS for WebRTC signaling -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <!-- face-api.js for browser-side face detection & recognition (local /models) -->
+  <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+  <script src="./js/config.js?v=4"></script>
+  <script src="./js/ui.js?v=4"></script>
+  <script src="./js/storage.js?v=4"></script>
+  <script src="./js/alerts.js?v=4"></script>
+  <script src="./js/detector.js?v=4"></script>
+  <script src="./js/viewer.js?v=4"></script>
+</body>
+</html>
