@@ -125,8 +125,8 @@ async function handler(req, res) {
     });
   }
 
-  const botToken = process.env.TELEGRAM_BOT_TOKEN;
-  const chatId = process.env.TELEGRAM_CHAT_ID;
+  const botToken = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  const chatId = (process.env.TELEGRAM_CHAT_ID || '').trim();
 
   if (!botToken || !chatId) {
     console.error('[ReCam /api/alert] Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID env var.');
@@ -208,7 +208,11 @@ async function handler(req, res) {
     });
   } catch (err) {
     const isTimeout = err && err.name === 'TimeoutError';
-    console.error('[ReCam /api/alert] Unexpected error:', isTimeout ? 'Request timed out' : err.message);
+    const safeErr =
+      err && err.message
+        ? String(err.message).split(botToken).join('[REDACTED]')
+        : 'Unknown error';
+    console.error('[ReCam /api/alert] Unexpected error:', isTimeout ? 'Request timed out' : safeErr);
     return res.status(isTimeout ? 504 : 502).json({
       ok: false,
       error: isTimeout

@@ -19,7 +19,7 @@ window.RECAM_CONFIG = {
 
   // Recognition & alert defaults (Phase 3)
   DEFAULT_DISTANCE_THRESHOLD: 0.5, // Lower = stricter match (0.3–0.7 adjustable)
-  ALARM_COOLDOWN_MS: 30000, // 30s cooldown between repeated unknown alerts
+  ALARM_COOLDOWN_MS: 15000, // 15s cooldown between repeated unknown alerts
   MAX_PHOTOS_PER_PERSON: 4,
   MIN_PHOTOS_PER_PERSON: 1, // Recommend 2–4 photos in UI, allow 1 for quick testing
   MAX_RECENT_LOG_ITEMS: 40,

@@ -39,7 +39,7 @@
     <div id="unknownAlertBanner" class="alert-banner-red hidden" role="alert">
       <div>
         <strong>🚨 UNKNOWN PERSON DETECTED!</strong>
-        <div class="small" id="unknownAlertDetail">Alarm triggered — next repeat in 30s</div>
+        <div class="small" id="unknownAlertDetail">Alarm triggered — next repeat in 15s</div>
       </div>
       <button id="dismissAlertBtn" class="btn btn-secondary btn-sm" type="button">
         Silence / Dismiss
@@ -228,7 +228,7 @@
       <div class="row-between" style="margin-top: 4px;">
         <div>
           <div class="field-label" style="margin: 0;">Telegram Snapshot Alerts</div>
-          <div class="small muted">Sends JPEG snapshot via <code>/api/alert</code> (30s cooldown, token kept server-side).</div>
+          <div class="small muted">Sends JPEG snapshot via <code>/api/alert</code> (15s cooldown, token kept server-side).</div>
         </div>
         <span class="pill" id="telegramStatusBadge">Telegram: Ready</span>
       </div>
@@ -272,11 +272,11 @@
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <!-- face-api.js for browser-side face detection & recognition (local /models) -->
   <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
-  <script src="./js/config.js?v=5"></script>
+  <script src="./js/config.js?v=7"></script>
   <script src="./js/ui.js?v=4"></script>
   <script src="./js/storage.js?v=6"></script>
-  <script src="./js/alerts.js?v=4"></script>
+  <script src="./js/alerts.js?v=7"></script>
   <script src="./js/detector.js?v=6"></script>
-  <script src="./js/viewer.js?v=5"></script>
+  <script src="./js/viewer.js?v=7"></script>
 </body>
 </html>

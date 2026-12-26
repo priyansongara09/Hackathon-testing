@@ -4,7 +4,7 @@
  * Handles:
  * - Loud WebAudio siren alarm (zero external MP3 files needed)
  * - Mobile vibration pattern via Navigator.vibrate
- * - 30-second cooldown between repeated unknown-person alerts
+ * - 15-second cooldown between repeated unknown-person alerts
  * - Browser AudioContext unlocking on first user interaction
  * - Phase 4: JPEG snapshot capture & POST to serverless /api/alert
  *   (TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID stay strictly on the server)
@@ -14,6 +14,8 @@ window.RECAM_ALERTS = (() => {
   const cfg = window.RECAM_CONFIG;
 
   const ALERT_ENDPOINT = './api/alert';
+  const ALERT_TIMEOUT_MS = 15000;
+  const DEFAULT_COOLDOWN_MS = 15000;
   const MAX_SNAPSHOT_WIDTH = 640; // Keeps JPEG small (~30–70 KB) and uploads fast
   const JPEG_QUALITY = 0.72;
 
@@ -129,12 +131,13 @@ window.RECAM_ALERTS = (() => {
   }
 
   /**
-   * Milliseconds remaining in the 30s alert cooldown (0 if ready to trigger).
+   * Milliseconds remaining in the 15s alert cooldown (0 if ready to trigger).
    */
   function getCooldownRemainingMs() {
+    const cooldownMs = Number(cfg.ALARM_COOLDOWN_MS) || DEFAULT_COOLDOWN_MS;
     if (!lastAlarmAt) return 0;
     const elapsed = Date.now() - lastAlarmAt;
-    return Math.max(0, cfg.ALARM_COOLDOWN_MS - elapsed);
+    return Math.max(0, cooldownMs - elapsed);
   }
 
   /**
@@ -142,6 +145,7 @@ window.RECAM_ALERTS = (() => {
    * Always returns { triggered, soundPlayed, cooldownRemainingMs }.
    */
   function triggerUnknownAlarm({ alarmEnabled = true, force = false } = {}) {
+    const cooldownMs = Number(cfg.ALARM_COOLDOWN_MS) || DEFAULT_COOLDOWN_MS;
     const remaining = getCooldownRemainingMs();
     if (!force && remaining > 0) {
       return { triggered: false, soundPlayed: false, cooldownRemainingMs: remaining };
@@ -156,7 +160,7 @@ window.RECAM_ALERTS = (() => {
     return {
       triggered: true,
       soundPlayed,
-      cooldownRemainingMs: cfg.ALARM_COOLDOWN_MS
+      cooldownRemainingMs: cooldownMs
     };
   }
 
@@ -239,8 +243,13 @@ window.RECAM_ALERTS = (() => {
     }
 
     isSendingTelegram = true;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timeoutId = controller
+      ? setTimeout(() => controller.abort(), ALERT_TIMEOUT_MS)
+      : null;
+
     try {
-      const response = await fetch(ALERT_ENDPOINT, {
+      const fetchOptions = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -248,34 +257,41 @@ window.RECAM_ALERTS = (() => {
           eventType,
           message
         })
-      });
+      };
+      if (controller) fetchOptions.signal = controller.signal;
+
+      const response = await fetch(ALERT_ENDPOINT, fetchOptions);
 
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.ok) {
         const errorMsg =
           data.error ||
-          (response.status === 404
-            ? 'Endpoint /api/alert not found. Run with `vercel dev` or deploy to Vercel.'
+          (response.status === 404 || response.status === 501
+            ? 'Endpoint /api/alert not available on this server. Run with `npx vercel dev` or deploy to Vercel.'
             : `Telegram alert failed (HTTP ${response.status}).`);
         return { ok: false, error: errorMsg };
       }
 
       return { ok: true, bytes: data.bytes, messageId: data.messageId };
     } catch (err) {
+      const isAbort = err && err.name === 'AbortError';
       return {
         ok: false,
-        error: err && err.message
-          ? `Network error sending alert: ${err.message}`
-          : 'Network error sending alert.'
+        error: isAbort
+          ? 'Timed out sending Telegram alert (15s). Check your connection.'
+          : err && err.message
+            ? `Network error sending alert: ${err.message}`
+            : 'Network error sending alert.'
       };
     } finally {
+      if (timeoutId) clearTimeout(timeoutId);
       isSendingTelegram = false;
     }
   }
 
   /**
    * Convenience wrapper when an Unknown face is detected.
-   * Caller gates this via triggerUnknownAlarm() so it shares the 30s cooldown.
+   * Caller gates this via triggerUnknownAlarm() so it shares the 15s cooldown.
    */
   async function sendUnknownTelegramAlert(videoEl, { enabled = true, unknownCount = 1 } = {}) {
     const message =

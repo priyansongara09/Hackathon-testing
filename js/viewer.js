@@ -393,12 +393,14 @@
 
     if (hasUnknown) {
       const outcome = alerts.triggerUnknownAlarm({ alarmEnabled: settings.alarmEnabled });
-      unknownAlertBanner.classList.remove('hidden');
       startCooldownTicker();
 
+      // Only re-open the red banner when cooldown allows a fresh alert,
+      // so clicking "Silence / Dismiss" keeps it hidden during cooldown.
       if (outcome.triggered) {
+        unknownAlertBanner.classList.remove('hidden');
         const soundNote = settings.alarmEnabled ? 'alarm triggered' : 'alarm muted';
-        addLogLine(`Unknown person detected — ${soundNote}`, 'unknown');
+        addLogLine(`UNKNOWN person detected — ${soundNote}`, 'unknown');
         const unknownCount = results.filter((r) => !r.isKnown).length || 1;
         dispatchUnknownTelegramAlert(unknownCount);
       }
@@ -782,7 +784,7 @@
       alerts.stopAlarm();
     }
     updateAlarmButtons();
-    updateTelegramUI();
+    updateCooldownUI();
     ui.showToast(settings.alarmEnabled ? 'Alarm enabled' : 'Alarm muted', 'info');
   }
 
