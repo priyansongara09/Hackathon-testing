@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#1F2124" />
+  <meta name="theme-color" content="#1A232C" />
   <title>ReCam Viewer Dashboard</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./css/styles.css?v=14" />
+  <link rel="stylesheet" href="./css/styles.css?v=15" />
 </head>
 <body>
   <main class="container stack">
@@ -101,7 +101,7 @@
       <div class="row-between">
         <div>
           <h2 class="card-title">Live Feed</h2>
-          <p class="card-subtitle" id="streamSubtitle">Camera code: --- ---</p>
+          <p class="card-subtitle room-pill" id="streamSubtitle">Camera code: --- ---</p>
         </div>
         <div class="live-chip">
           <span class="dot"></span>
@@ -157,6 +157,8 @@
       </div>
     </section>
 
+    <!-- Bento 2-Column Grid: Allow List, Settings, Log & Impact -->
+    <div class="bento-grid">
     <!-- Allow List Management Card (works even before connecting a camera) -->
     <section class="card stack">
       <div class="row-between">
@@ -308,8 +310,11 @@
     </section>
 
     <!-- Impact Counter Card -->
-    <section class="card impact-card" aria-label="ReCam Impact Counter">
-      <div class="card-title" style="margin-bottom: 10px;">Impact Counter</div>
+    <section class="card impact-card stack" aria-label="ReCam Impact Counter">
+      <div class="row-between">
+        <div class="card-title">Impact Counter</div>
+        <span class="corner-arrow" aria-hidden="true">&#8599;</span>
+      </div>
       <div class="impact-grid">
         <div class="impact-item">
           <div class="meta-label">Hardware Cost Saved</div>
@@ -327,7 +332,11 @@
           <div class="small muted">~180g per smartphone reused</div>
         </div>
       </div>
+      <div class="mini-bars" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span><span></span>
+      </div>
     </section>
+    </div>
 
     <div class="privacy-note">
       <strong>Privacy Note:</strong> Video is peer-to-peer and encrypted by WebRTC.

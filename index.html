@@ -3,112 +3,126 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#1F2124" />
-  <title>ReCam — Smart Security. Zero E-Waste.</title>
+  <meta name="theme-color" content="#1A232C" />
+  <title>ReCam Vision Network — Smart CCTV from Any Old Phone</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./css/styles.css?v=14" />
+  <link rel="stylesheet" href="./css/styles.css?v=15" />
 </head>
 <body>
   <main class="container stack-lg">
-    <!-- Editorial Security Hero + Circular Warranty Seal -->
-    <section class="hero-editorial">
-      <div class="hero-copy">
-        <div class="hero-brand-row">
-          <img class="hero-logo" src="./icons/icon.svg" alt="ReCam Logo" />
-          <span class="hero-badge">Privacy-First &bull; Browser-Only</span>
+    <!-- Hero + CSS-Only Phone -> Laptop Live WebRTC Showcase -->
+    <section class="hero-showcase">
+      <div class="hero-header">
+        <div class="hero-eyebrow">
+          <span class="dot" aria-hidden="true"></span>
+          <span>Zero Hardware &bull; Encrypted WebRTC P2P</span>
         </div>
-        <h1>ReCam</h1>
-        <p class="hero-tagline">Smart Security. Zero E-Waste.</p>
-        <p class="hero-desc">
-          Turn any old smartphone into a smart CCTV camera using only a web browser.
-          Encrypted peer-to-peer WebRTC, local face AI, and instant Telegram + voice alerts.
+        <h1>ReCam Vision Network</h1>
+        <p>
+          Turn any old phone into a smart CCTV &mdash; stream live to your laptop or phone.
         </p>
       </div>
 
-      <div class="warranty-seal" aria-label="0 rupees hardware cost">
-        <span class="warranty-seal__amount">₹0</span>
-        <span class="warranty-seal__label">Hardware Cost</span>
-        <span class="warranty-seal__sub">vs ₹8,000 CCTV</span>
-      </div>
-    </section>
-
-    <!-- Gold Highlight Banner Strip -->
-    <section class="gold-ribbon" aria-label="Core highlights">
-      <div class="gold-ribbon__item">💰 ₹0 vs ₹8,000 CCTV</div>
-      <div class="gold-ribbon__item">🧠 On-Device Face AI</div>
-      <div class="gold-ribbon__item">📲 Instant Telegram + Voice Alerts</div>
-    </section>
-
-    <!-- Side-by-Side Camera Node & Viewer Dashboard Cards -->
-    <section class="cta-grid" aria-label="Choose device role">
-      <a class="cta-card cta-card-primary" href="./camera.html">
-        <div class="cta-icon" aria-hidden="true">📱</div>
-        <div>
-          <h2>Camera Node</h2>
-          <p>Use an old smartphone to stream live video, display a pairing code &amp; QR, and monitor battery health.</p>
+      <!-- Responsive CSS-Only Device Pairing Illustration -->
+      <div class="device-showcase" aria-label="Old phone streaming live to laptop viewer">
+        <!-- Left: Old Phone Camera Node -->
+        <div class="mockup-phone">
+          <div class="mockup-phone__notch" aria-hidden="true"></div>
+          <div class="mockup-phone__screen">
+            <span class="mockup-pill mockup-pill--orange">● LIVE</span>
+            <div class="mockup-lens-ring" aria-hidden="true"></div>
+            <div class="mockup-meta">Camera Node<br />Battery 84%</div>
+          </div>
         </div>
-        <span class="btn btn-primary btn-block">Start Camera Node</span>
-      </a>
 
-      <a class="cta-card" href="./viewer.html">
-        <div class="cta-icon" aria-hidden="true">🖥️</div>
-        <div>
-          <h2>Viewer Dashboard</h2>
-          <p>Watch live encrypted video, manage the Allow List schedule, trigger alarms, and use voice commands.</p>
+        <!-- Center: Animated Dotted WebRTC Bridge -->
+        <div class="signal-bridge" aria-hidden="true">
+          <div class="signal-track">
+            <span class="signal-pulse"></span>
+          </div>
+          <span class="signal-label">P2P Encrypted WebRTC</span>
         </div>
-        <span class="btn btn-secondary btn-block">Open Viewer Dashboard</span>
-      </a>
-    </section>
 
-    <!-- Circular Charcoal Feature Icon Badges -->
-    <section class="trust-row" aria-label="Key capabilities">
-      <div class="trust-item">
-        <div class="trust-icon-circle" aria-hidden="true">🔒</div>
-        <div>
-          <strong>P2P Encrypted</strong>
-          <span>Direct WebRTC stream, zero cloud video</span>
+        <!-- Right: Laptop / Main Phone Viewer Mockup -->
+        <div class="mockup-laptop">
+          <div class="mockup-laptop__lid">
+            <div class="mockup-laptop__screen">
+              <div class="mockup-screen-top">
+                <span class="mockup-pill mockup-pill--orange">Room • A7K 9M2</span>
+                <span class="mockup-pill">AI: Active</span>
+              </div>
+              <div class="mockup-face-box">
+                <span class="mockup-face-tag">Green: Allowed</span>
+              </div>
+              <div class="mockup-screen-bottom">
+                <span class="mockup-pill mockup-pill--green">Safe</span>
+                <span class="mockup-pill">Voice Bot: EN/HI</span>
+              </div>
+            </div>
+          </div>
+          <div class="mockup-laptop__base" aria-hidden="true"></div>
         </div>
       </div>
 
-      <div class="trust-item">
-        <div class="trust-icon-circle" aria-hidden="true">🕒</div>
-        <div>
-          <strong>Time-Based Allow List</strong>
-          <span>Custom 24h &amp; overnight schedules</span>
-        </div>
-      </div>
-
-      <div class="trust-item">
-        <div class="trust-icon-circle" aria-hidden="true">🎙️</div>
-        <div>
-          <strong>Hindi / EN Voice Bot</strong>
-          <span>Hands-free commands &amp; alerts</span>
-        </div>
+      <!-- Slide-to-Connect Pill CTAs -->
+      <div class="cta-pill-row" role="navigation" aria-label="Choose device role">
+        <a class="slide-cta slide-cta--primary" href="./camera.html">
+          <span>Start Camera Node</span>
+          <span class="slide-cta__arrow" aria-hidden="true">&rsaquo;</span>
+        </a>
+        <a class="slide-cta slide-cta--secondary" href="./viewer.html">
+          <span>Open Viewer Dashboard</span>
+          <span class="slide-cta__arrow" aria-hidden="true">&rsaquo;</span>
+        </a>
       </div>
     </section>
 
-    <!-- Impact Counter Card -->
-    <section class="card impact-card" aria-label="ReCam Impact">
-      <div class="card-title" style="margin-bottom: 10px;">Sustainability &amp; Savings Impact</div>
-      <div class="impact-grid">
-        <div class="impact-item">
-          <div class="meta-label">Hardware Cost Saved</div>
-          <div class="impact-value">₹8,000 vs ₹0</div>
-          <div class="small muted">Traditional CCTV vs ReCam</div>
+    <!-- Bento 3-Column Feature Strip -->
+    <section class="bento-strip" aria-label="Key highlights">
+      <div class="bento-card">
+        <div class="bento-card__top">
+          <div>
+            <h2 class="bento-card__title">Impact</h2>
+            <p class="bento-card__desc">~180g e-waste prevented per phone</p>
+          </div>
+          <span class="corner-arrow" aria-hidden="true">&#8599;</span>
         </div>
-        <div class="impact-item">
-          <div class="meta-label">Old Phones Reused</div>
-          <div class="impact-value">1</div>
-          <div class="small muted">1 active e-waste phone reused</div>
+        <div class="bento-metric">₹8,000 vs ₹0</div>
+        <div class="mini-bars" aria-hidden="true">
+          <span></span><span></span><span></span><span></span><span></span><span></span>
         </div>
-        <div class="impact-item">
-          <div class="meta-label">E-Waste Prevented</div>
-          <div class="impact-value">~180g</div>
-          <div class="small muted">Estimated per reused phone</div>
+      </div>
+
+      <div class="bento-card">
+        <div class="bento-card__top">
+          <div>
+            <h2 class="bento-card__title">Time-Based Allow List</h2>
+            <p class="bento-card__desc">Green inside hours, alert outside hours (supports overnight)</p>
+          </div>
+          <span class="corner-arrow" aria-hidden="true">&#8599;</span>
+        </div>
+        <div class="schedule-dots">
+          <span class="schedule-dot-pill">24/7 Toggle</span>
+          <span class="schedule-dot-pill">09:00–17:00</span>
+          <span class="schedule-dot-pill">22:00–06:00</span>
+        </div>
+      </div>
+
+      <div class="bento-card">
+        <div class="bento-card__top">
+          <div>
+            <h2 class="bento-card__title">Hindi / English Voice Bot</h2>
+            <p class="bento-card__desc">Hands-free commands, live status Q&amp;A &amp; post-alarm speech</p>
+          </div>
+          <span class="corner-arrow" aria-hidden="true">&#8599;</span>
+        </div>
+        <div class="schedule-dots">
+          <span class="schedule-dot-pill">EN / हिं</span>
+          <span class="schedule-dot-pill">Telegram Snapshot</span>
         </div>
       </div>
     </section>
@@ -122,7 +136,7 @@
   <footer class="site-footer">
     <div class="site-footer__inner">
       <span class="site-footer__brand">ReCam</span>
-      <span>Smart Security. Zero E-Waste. &bull; Built with WebRTC, face-api.js &amp; Web Speech API</span>
+      <span>Vision Network &bull; Browser-Only Smart CCTV &bull; Zero E-Waste</span>
     </div>
   </footer>
 
