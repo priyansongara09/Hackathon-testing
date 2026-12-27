@@ -7,7 +7,7 @@
   <title>ReCam Viewer Dashboard</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./css/styles.css?v=10" />
+  <link rel="stylesheet" href="./css/styles.css?v=11" />
 </head>
 <body>
   <main class="container stack">
@@ -32,6 +32,21 @@
       <div>
         <span>Faces detected: </span>
         <strong id="facesDetectedCount">0</strong>
+      </div>
+    </section>
+
+    <!-- Bilingual Voice Bot & Voice Commands (EN / हिं) -->
+    <section class="voicebot-bar" aria-label="Voice control">
+      <div class="voicebot-controls">
+        <button id="voiceMicBtn" class="btn btn-secondary btn-sm" type="button">
+          🎙️ Voice Control
+        </button>
+        <button id="voiceLangToggleBtn" class="btn btn-secondary btn-sm voice-lang-btn" type="button" aria-label="Switch voice language">
+          EN
+        </button>
+      </div>
+      <div id="voiceStatusChip" class="voice-chip" aria-live="polite">
+        Tap mic &amp; say &ldquo;status&rdquo; or &ldquo;स्टेटस&rdquo;
       </div>
     </section>
 
@@ -324,9 +339,10 @@
   <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
   <script src="./js/config.js?v=9"></script>
   <script src="./js/ui.js?v=8"></script>
-  <script src="./js/storage.js?v=10"></script>
-  <script src="./js/alerts.js?v=10"></script>
+  <script src="./js/storage.js?v=11"></script>
+  <script src="./js/alerts.js?v=11"></script>
   <script src="./js/detector.js?v=9"></script>
-  <script src="./js/viewer.js?v=10"></script>
+  <script src="./js/voicebot.js?v=11"></script>
+  <script src="./js/viewer.js?v=11"></script>
 </body>
 </html>

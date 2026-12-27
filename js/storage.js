@@ -24,7 +24,8 @@ window.RECAM_STORAGE = (() => {
     distanceThreshold: cfg.DEFAULT_DISTANCE_THRESHOLD,
     alarmEnabled: true,
     telegramEnabled: true,
-    hindiVoiceEnabled: true
+    hindiVoiceEnabled: true,
+    voiceLang: 'en-IN'
   };
 
   let dbPromise = null;
@@ -340,7 +341,11 @@ window.RECAM_STORAGE = (() => {
         hindiVoiceEnabled:
           typeof parsed.hindiVoiceEnabled === 'boolean'
             ? parsed.hindiVoiceEnabled
-            : DEFAULT_SETTINGS.hindiVoiceEnabled
+            : DEFAULT_SETTINGS.hindiVoiceEnabled,
+        voiceLang:
+          parsed.voiceLang === 'hi-IN' || parsed.voiceLang === 'en-IN'
+            ? parsed.voiceLang
+            : DEFAULT_SETTINGS.voiceLang
       };
     } catch (_) {
       return { ...DEFAULT_SETTINGS };

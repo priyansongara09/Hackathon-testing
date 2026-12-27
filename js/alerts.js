@@ -397,6 +397,7 @@ window.RECAM_ALERTS = (() => {
     playSiren,
     stopAlarm,
     stopSpeech,
+    isAlarmPlaying: () => Boolean(activeOsc),
     speakHindiAlert,
     HINDI_PHRASES,
     triggerUnknownAlarm,

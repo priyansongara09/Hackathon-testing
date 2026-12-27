@@ -1104,3 +1104,48 @@ input {
   color: var(--success);
   margin: 2px 0;
 }
+
+/* ---------- Phase 7 Bilingual Voice Bot Bar ---------- */
+
+.voicebot-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+
+.voicebot-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.voice-lang-btn {
+  min-width: 48px;
+  font-weight: 700;
+}
+
+.btn-voice-listening {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  color: #fecaca;
+  animation: alarmPulse 0.9s infinite alternate;
+}
+
+.voice-chip {
+  flex: 1 1 200px;
+  min-width: 0;
+  font-size: 0.86rem;
+  color: var(--text-muted);
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}

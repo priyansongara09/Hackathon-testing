@@ -16,6 +16,7 @@
   const storage = window.RECAM_STORAGE;
   const alerts = window.RECAM_ALERTS;
   const detector = window.RECAM_DETECTOR;
+  const voicebotLib = window.RECAM_VOICEBOT;
 
   // DOM — Header & Status
   const viewerStatusEl = document.getElementById('viewerStatus');
@@ -65,6 +66,9 @@
   const impactPhonesNote = document.getElementById('impactPhonesNote');
   const impactEwaste = document.getElementById('impactEwaste');
   const hindiVoiceToggleBtn = document.getElementById('hindiVoiceToggleBtn');
+  const voiceMicBtn = document.getElementById('voiceMicBtn');
+  const voiceLangToggleBtn = document.getElementById('voiceLangToggleBtn');
+  const voiceStatusChip = document.getElementById('voiceStatusChip');
 
   // DOM — Allow List
   const modelsReadyBadge = document.getElementById('modelsReadyBadge');
@@ -105,6 +109,8 @@
   let connectTimeoutTimer = null;
   let cooldownInterval = null;
   let editingPersonId = null;
+  let lastBatteryInfo = null;
+  let voiceBot = null;
   let logInitialized = false;
   const lastKnownLogAt = new Map(); // Avoid flooding log every second for the same known person
 
@@ -224,6 +230,7 @@
   }
 
   function updateCameraBatteryUI(info) {
+    lastBatteryInfo = info || null;
     if (!cameraBatteryStat) return;
     if (!info || info.supported === false) {
       cameraBatteryStat.textContent = 'Unavailable';
@@ -1041,6 +1048,154 @@
     ui.showToast(settings.alarmEnabled ? 'Alarm enabled' : 'Alarm muted', 'info');
   }
 
+  function setDetectionEnabled(next) {
+    detector.setEnabled(next);
+    updateDetectionButton();
+    if (next && remoteVideo.srcObject) {
+      ensureDetectionRunning();
+    } else if (!next) {
+      setDetectState('paused', 'paused');
+      updateFaceCountUI(0);
+    }
+  }
+
+  async function sendTestTelegramAlert() {
+    if (!testTelegramBtn) return;
+    testTelegramBtn.disabled = true;
+    showTelegramStatus('Sending test alert to /api/alert…', 'info', 'Telegram: Sending…');
+    const hasLive = Boolean(remoteVideo.srcObject && remoteVideo.readyState >= 2);
+    const result = await alerts.sendTelegramAlert({
+      videoEl: remoteVideo,
+      eventType: 'test',
+      message: hasLive
+        ? 'Test alert from ReCam Viewer (live camera snapshot).'
+        : 'Test alert from ReCam Viewer (no camera connected - test frame).',
+      enabled: true,
+      force: true
+    });
+    testTelegramBtn.disabled = false;
+
+    if (result.ok) {
+      const kb = result.bytes ? ` (${Math.round(result.bytes / 1024)} KB)` : '';
+      showTelegramStatus(`Test alert delivered to Telegram${kb}!`, 'success', 'Telegram: Sent');
+      addLogLine(`Telegram test alert sent${kb}`, 'info');
+      ui.showToast('Test alert sent to Telegram', 'success');
+    } else if (result.error) {
+      showTelegramStatus(`Telegram error: ${result.error}`, 'error', 'Telegram: Error');
+      addLogLine(`Telegram test failed: ${result.error}`, 'unknown');
+      ui.showToast('Telegram test failed', 'error');
+    }
+  }
+
+  async function toggleFullscreenMode() {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (videoStage.requestFullscreen) {
+        await videoStage.requestFullscreen();
+      } else if (remoteVideo.webkitEnterFullscreen) {
+        remoteVideo.webkitEnterFullscreen();
+      }
+    } catch (_) {
+      ui.showToast('Fullscreen is not supported on this browser', 'info');
+    }
+  }
+
+  function updateVoiceLangUI() {
+    if (!voiceLangToggleBtn) return;
+    const isHi = settings.voiceLang === 'hi-IN';
+    voiceLangToggleBtn.textContent = isHi ? 'हिं' : 'EN';
+    voiceLangToggleBtn.title = isHi ? 'Voice language: Hindi (hi-IN)' : 'Voice language: English (en-IN)';
+  }
+
+  function initVoiceBot() {
+    if (!voicebotLib || !voiceMicBtn || !voiceStatusChip) return;
+    updateVoiceLangUI();
+
+    if (!voicebotLib.isSupported()) {
+      voiceMicBtn.disabled = true;
+      voiceStatusChip.textContent = 'Voice control unavailable in this browser (use Chrome/Edge).';
+      return;
+    }
+
+    voiceBot = voicebotLib.createController({
+      getLanguage: () => settings.voiceLang || 'en-IN',
+      setLanguage: (lang) => {
+        settings = storage.saveSettings({ voiceLang: lang });
+        updateVoiceLangUI();
+      },
+      getStatus: () => ({
+        isLive: hasActiveStream,
+        detectionOn: detector.isEnabled(),
+        alarmOn: Boolean(settings.alarmEnabled),
+        allowListCount: allowList.length,
+        batteryPct: lastBatteryInfo && lastBatteryInfo.supported ? lastBatteryInfo.levelPct : null,
+        batteryCharging: Boolean(lastBatteryInfo && lastBatteryInfo.charging)
+      }),
+      isAlarmActive: () => (alerts.isAlarmPlaying ? alerts.isAlarmPlaying() : false),
+      handlers: {
+        detection_on: () => setDetectionEnabled(true),
+        detection_off: () => setDetectionEnabled(false),
+        mute: () => {
+          settings = storage.saveSettings({ alarmEnabled: false });
+          alerts.stopAlarm();
+          updateAlarmButtons();
+          updateCooldownUI();
+        },
+        unmute: () => {
+          alerts.unlockAudio();
+          settings = storage.saveSettings({ alarmEnabled: true });
+          updateAlarmButtons();
+          updateCooldownUI();
+        },
+        test_alert: () => {
+          sendTestTelegramAlert();
+        },
+        reconnect: () => {
+          if (!targetCode) return { hasTarget: false };
+          connectToCamera(targetCode);
+          return { hasTarget: true };
+        },
+        fullscreen: () => {
+          toggleFullscreenMode();
+        }
+      },
+      onTranscript: (text) => {
+        voiceStatusChip.textContent = `Heard: "${text}"`;
+      },
+      onReply: (reply) => {
+        voiceStatusChip.textContent = reply;
+        addLogLine(`VoiceBot: ${reply}`, 'info');
+      },
+      onStateChange: (state, msg) => {
+        voiceMicBtn.classList.toggle('btn-voice-listening', state === 'listening');
+        voiceMicBtn.textContent = state === 'listening' ? '🔴 Listening…' : '🎙️ Voice Control';
+        if (msg && state !== 'idle') {
+          voiceStatusChip.textContent = msg;
+        } else if (msg && state === 'idle') {
+          voiceStatusChip.textContent = msg;
+        }
+      }
+    });
+
+    voiceMicBtn.addEventListener('click', () => {
+      alerts.unlockAudio();
+      if (voiceBot) voiceBot.toggle();
+    });
+
+    if (voiceLangToggleBtn) {
+      voiceLangToggleBtn.addEventListener('click', () => {
+        const nextLang = settings.voiceLang === 'hi-IN' ? 'en-IN' : 'hi-IN';
+        settings = storage.saveSettings({ voiceLang: nextLang });
+        updateVoiceLangUI();
+        voiceStatusChip.textContent =
+          nextLang === 'hi-IN'
+            ? 'भाषा: हिंदी — "स्टेटस", "डिटेक्शन चालू" बोलें'
+            : 'Language: English — say "status" or "start detection"';
+      });
+    }
+  }
+
   // ---------- Event Listeners ----------
 
   codeInput.addEventListener('input', () => {
@@ -1064,15 +1219,7 @@
   });
 
   detectToggleBtn.addEventListener('click', () => {
-    const next = !detector.isEnabled();
-    detector.setEnabled(next);
-    updateDetectionButton();
-    if (next && remoteVideo.srcObject) {
-      ensureDetectionRunning();
-    } else if (!next) {
-      setDetectState('paused', 'paused');
-      updateFaceCountUI(0);
-    }
+    setDetectionEnabled(!detector.isEnabled());
   });
 
   alarmToggleBtn.addEventListener('click', toggleAlarm);
@@ -1086,32 +1233,7 @@
   }
 
   if (testTelegramBtn) {
-    testTelegramBtn.addEventListener('click', async () => {
-      testTelegramBtn.disabled = true;
-      showTelegramStatus('Sending test alert to /api/alert…', 'info', 'Telegram: Sending…');
-      const hasLive = Boolean(remoteVideo.srcObject && remoteVideo.readyState >= 2);
-      const result = await alerts.sendTelegramAlert({
-        videoEl: remoteVideo,
-        eventType: 'test',
-        message: hasLive
-          ? 'Test alert from ReCam Viewer (live camera snapshot).'
-          : 'Test alert from ReCam Viewer (no camera connected - test frame).',
-        enabled: true,
-        force: true
-      });
-      testTelegramBtn.disabled = false;
-
-      if (result.ok) {
-        const kb = result.bytes ? ` (${Math.round(result.bytes / 1024)} KB)` : '';
-        showTelegramStatus(`Test alert delivered to Telegram${kb}!`, 'success', 'Telegram: Sent');
-        addLogLine(`Telegram test alert sent${kb}`, 'info');
-        ui.showToast('Test alert sent to Telegram', 'success');
-      } else if (result.error) {
-        showTelegramStatus(`Telegram error: ${result.error}`, 'error', 'Telegram: Error');
-        addLogLine(`Telegram test failed: ${result.error}`, 'unknown');
-        ui.showToast('Telegram test failed', 'error');
-      }
-    });
+    testTelegramBtn.addEventListener('click', sendTestTelegramAlert);
   }
   testAlarmBtn.addEventListener('click', () => {
     alerts.unlockAudio();
@@ -1142,19 +1264,7 @@
     updateMuteButton();
   });
 
-  fullscreenBtn.addEventListener('click', async () => {
-    try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
-      } else if (videoStage.requestFullscreen) {
-        await videoStage.requestFullscreen();
-      } else if (remoteVideo.webkitEnterFullscreen) {
-        remoteVideo.webkitEnterFullscreen();
-      }
-    } catch (_) {
-      ui.showToast('Fullscreen is not supported on this browser', 'info');
-    }
-  });
+  fullscreenBtn.addEventListener('click', toggleFullscreenMode);
 
   reconnectBtn.addEventListener('click', () => {
     if (targetCode) connectToCamera(targetCode);
@@ -1212,6 +1322,7 @@
     updateCooldownUI();
     updateImpactUI();
     syncAddScheduleVisibility();
+    initVoiceBot();
 
     // Load saved allow list from IndexedDB / localStorage fallback.
     allowList = await storage.getPeople();

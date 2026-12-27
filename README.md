@@ -48,6 +48,13 @@ Turn any old smartphone into a smart, privacy-first CCTV camera using only a web
   - **Hindi Voice Alert (`hi-IN`):** Speaks a Hindi warning via Web Speech API for `UNKNOWN` and `OUTSIDE HOURS` events (toggleable, respects Mute & 30s cooldown, graceful fallback).
   - **Battery Health Guard:** Live `navigator.getBattery()` readout + low-battery (`<20%` unplugged) warning banner on camera & viewer (with fallback if unsupported).
   - **Impact Counter:** Tracks hardware cost saved (`₹8,000 vs ₹0`), old phones reused, and estimated e-waste prevented (`~180g` per phone).
+- **Phase 7 — Bilingual Voice Bot & Commands (`EN` / `हिं`):**
+  - Native Web Speech API (`SpeechRecognition` + `speechSynthesis`, zero API keys) with graceful fallback if unsupported.
+  - **Detection ON/OFF:** `"start detection"`, `"stop detection"`, `"डिटेक्शन चालू"`, `"डिटेक्शन बंद"`, `"निगरानी शुरू"`, `"निगरानी बंद"`
+  - **Alarm Mute/Unmute:** `"mute"`, `"alarm off"`, `"unmute"`, `"alarm on"`, `"आवाज़ बंद"`, `"अलार्म बंद"`, `"आवाज़ चालू"`, `"अलार्म चालू"`
+  - **Live Status Q&A:** `"status"`, `"report"`, `"who is there"`, `"स्टेटस"`, `"रिपोर्ट"`, `"कौन है"`, `"हाल बताओ"`
+  - **Test Alert / Reconnect / Fullscreen:** `"test alert"`, `"send alert"`, `"अलर्ट भेजो"`, `"टेस्ट अलर्ट"`, `"reconnect"`, `"दोबारा जोड़ो"`, `"fullscreen"`, `"फुल स्क्रीन"`
+  - **Language Switch:** `"hindi"`, `"हिंदी"`, `"english"`, `"इंग्लिश"`, `"अंग्रेजी"`
 
 ---
 
