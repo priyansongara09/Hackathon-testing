@@ -264,6 +264,18 @@
         </div>
       </div>
 
+      <div class="slider-row">
+        <div class="row-between">
+          <span class="field-label" style="margin: 0;">Detection Speed (Battery vs Responsiveness)</span>
+          <strong id="detectSpeedLabel">Balanced (1 fps)</strong>
+        </div>
+        <div class="btn-grid" id="detectSpeedGroup" role="group" aria-label="Detection speed">
+          <button class="btn btn-secondary btn-sm" type="button" data-speed="eco">Eco (0.5 fps)</button>
+          <button class="btn btn-active btn-sm" type="button" data-speed="balanced">Balanced (1 fps)</button>
+          <button class="btn btn-secondary btn-sm" type="button" data-speed="fast">Fast (2 fps)</button>
+        </div>
+      </div>
+
       <div class="btn-grid">
         <button id="alarmToggleBtnSettings" class="btn btn-active" type="button">
           🔔 Alarm Sound: ON
@@ -373,12 +385,12 @@
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <!-- face-api.js for browser-side face detection & recognition (local /models) -->
   <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
-  <script src="./js/config.js?v=9"></script>
+  <script src="./js/config.js?v=21"></script>
   <script src="./js/ui.js?v=8"></script>
-  <script src="./js/storage.js?v=19"></script>
+  <script src="./js/storage.js?v=21"></script>
   <script src="./js/alerts.js?v=12"></script>
-  <script src="./js/detector.js?v=19"></script>
+  <script src="./js/detector.js?v=21"></script>
   <script src="./js/voicebot.js?v=11"></script>
-  <script src="./js/viewer.js?v=20"></script>
+  <script src="./js/viewer.js?v=21"></script>
 </body>
 </html>

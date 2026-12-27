@@ -20,6 +20,7 @@ window.RECAM_DETECTOR = (() => {
   let isDetecting = false;
   let enabled = true;
   let nightBoostEnabled = false;
+  let detectIntervalMs = Number(cfg.DETECT_INTERVAL_MS) || 1000;
   const NIGHT_BOOST_FILTER = 'brightness(1.45) contrast(1.2)';
   let frameCanvas = null; // Reused offscreen canvas to reduce WebGL memory pressure on old phones
 
@@ -456,7 +457,7 @@ window.RECAM_DETECTOR = (() => {
   function scheduleNextTick(myRunId, lastDurationMs = 0) {
     if (myRunId !== runGeneration || !enabled || !activeVideo || !activeCanvas) return;
     // Give slow mobile CPUs breathing room between inference runs so UI never freezes.
-    const delay = Math.max(cfg.DETECT_INTERVAL_MS, Math.min(3500, Math.round(lastDurationMs * 0.6)));
+    const delay = Math.max(detectIntervalMs, Math.min(3500, Math.round(lastDurationMs * 0.6)));
     loopTimerId = setTimeout(async () => {
       loopTimerId = null;
       if (myRunId !== runGeneration || !enabled) return;
@@ -508,6 +509,21 @@ window.RECAM_DETECTOR = (() => {
   }
 
   /**
+   * Update the face detection polling interval (ms), restarting the pending timer immediately.
+   */
+  function setIntervalMs(ms) {
+    const num = Number(ms);
+    if (!Number.isFinite(num)) return detectIntervalMs;
+    detectIntervalMs = Math.min(5000, Math.max(250, Math.round(num)));
+    if (loopTimerId && activeVideo && activeCanvas && enabled) {
+      clearTimeout(loopTimerId);
+      loopTimerId = null;
+      scheduleNextTick(runGeneration, 0);
+    }
+    return detectIntervalMs;
+  }
+
+  /**
    * Toggle low-light Night Boost for the frame fed into face detection.
    */
   function setNightBoost(nextEnabled) {
@@ -519,6 +535,8 @@ window.RECAM_DETECTOR = (() => {
     loadModels,
     setAllowList,
     setThreshold,
+    setIntervalMs,
+    getIntervalMs: () => detectIntervalMs,
     matchDescriptor,
     extractFaceFromImage,
     detectOnce,

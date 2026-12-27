@@ -89,6 +89,8 @@
   // DOM — Settings & Log
   const thresholdSlider = document.getElementById('thresholdSlider');
   const thresholdValue = document.getElementById('thresholdValue');
+  const detectSpeedLabel = document.getElementById('detectSpeedLabel');
+  const detectSpeedGroup = document.getElementById('detectSpeedGroup');
   const recognitionLog = document.getElementById('recognitionLog');
   const clearLogBtn = document.getElementById('clearLogBtn');
   const alertTimelineGrid = document.getElementById('alertTimelineGrid');
@@ -402,6 +404,30 @@
         : `${info.levelPct}%`;
     if (info.low) {
       ui.showToast(`Camera battery low (${info.levelPct}%) — plug in charger`, 'error', 4200);
+    }
+  }
+
+  function updateDetectSpeedUI() {
+    const modes = cfg.DETECT_SPEED_MODES || {
+      eco: { label: 'Eco (0.5 fps)', intervalMs: 2000 },
+      balanced: { label: 'Balanced (1 fps)', intervalMs: 1000 },
+      fast: { label: 'Fast (2 fps)', intervalMs: 500 }
+    };
+    const key = modes[settings.detectSpeed] ? settings.detectSpeed : 'balanced';
+    const mode = modes[key];
+
+    if (detector.setIntervalMs) {
+      detector.setIntervalMs(mode.intervalMs);
+    }
+    if (detectSpeedLabel) {
+      detectSpeedLabel.textContent = mode.label;
+    }
+    if (detectSpeedGroup) {
+      detectSpeedGroup.querySelectorAll('[data-speed]').forEach((btn) => {
+        const active = btn.dataset.speed === key;
+        btn.className = active ? 'btn btn-active btn-sm' : 'btn btn-secondary btn-sm';
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
     }
   }
 
@@ -1522,6 +1548,18 @@
     updateThresholdUI();
   });
 
+  if (detectSpeedGroup) {
+    detectSpeedGroup.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-speed]');
+      if (!btn) return;
+      const modeKey = btn.dataset.speed;
+      if (!cfg.DETECT_SPEED_MODES || !cfg.DETECT_SPEED_MODES[modeKey]) return;
+      settings = storage.saveSettings({ detectSpeed: modeKey });
+      updateDetectSpeedUI();
+      ui.showToast(`Detection speed: ${cfg.DETECT_SPEED_MODES[modeKey].label}`, 'info');
+    });
+  }
+
   detectToggleBtn.addEventListener('click', () => {
     setDetectionEnabled(!detector.isEnabled());
   });
@@ -1653,6 +1691,7 @@
     updateAlarmButtons();
     updateTelegramUI();
     updateThresholdUI();
+    updateDetectSpeedUI();
     updateDetectionButton();
     updateNightBoostUI();
     updateMuteButton();

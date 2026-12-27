@@ -28,6 +28,7 @@ window.RECAM_STORAGE = (() => {
     telegramEnabled: true,
     hindiVoiceEnabled: true,
     nightBoostEnabled: false,
+    detectSpeed: cfg.DEFAULT_DETECT_SPEED || 'balanced',
     voiceLang: 'en-IN'
   };
 
@@ -349,6 +350,12 @@ window.RECAM_STORAGE = (() => {
           typeof parsed.nightBoostEnabled === 'boolean'
             ? parsed.nightBoostEnabled
             : DEFAULT_SETTINGS.nightBoostEnabled,
+        detectSpeed:
+          parsed.detectSpeed === 'eco' ||
+          parsed.detectSpeed === 'balanced' ||
+          parsed.detectSpeed === 'fast'
+            ? parsed.detectSpeed
+            : DEFAULT_SETTINGS.detectSpeed,
         voiceLang:
           parsed.voiceLang === 'hi-IN' || parsed.voiceLang === 'en-IN'
             ? parsed.voiceLang

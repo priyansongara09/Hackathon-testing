@@ -11,7 +11,13 @@ window.RECAM_CONFIG = {
   // Face detection & recognition settings (Phases 2–3)
   // Models are served locally from /models so face data never leaves the browser.
   MODELS_URL: './models',
-  DETECT_INTERVAL_MS: 1000, // Run ~once per second to save battery/CPU
+  DETECT_INTERVAL_MS: 1000, // Default Balanced mode (1 fps)
+  DEFAULT_DETECT_SPEED: 'balanced',
+  DETECT_SPEED_MODES: {
+    eco: { label: 'Eco (0.5 fps)', fps: 0.5, intervalMs: 2000 },
+    balanced: { label: 'Balanced (1 fps)', fps: 1, intervalMs: 1000 },
+    fast: { label: 'Fast (2 fps)', fps: 2, intervalMs: 500 }
+  },
   DETECTOR_INPUT_SIZE: 320, // Good accuracy/speed balance for mobile browsers
   DETECTOR_SCORE_THRESHOLD: 0.45, // Balanced threshold so faces are caught reliably
   ENROLL_INPUT_SIZE: 416, // Higher resolution when processing uploaded allow-list photos
