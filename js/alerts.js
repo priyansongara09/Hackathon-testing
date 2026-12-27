@@ -16,6 +16,7 @@ window.RECAM_ALERTS = (() => {
   const ALERT_ENDPOINT = './api/alert';
   const ALERT_TIMEOUT_MS = 15000;
   const DEFAULT_COOLDOWN_MS = 30000;
+  const POST_ALARM_PAUSE_MS = 250;
   const MAX_SNAPSHOT_WIDTH = 640; // Keeps JPEG small (~30–70 KB) and uploads fast
   const JPEG_QUALITY = 0.72;
 
@@ -24,11 +25,19 @@ window.RECAM_ALERTS = (() => {
     outside_hours: 'चेतावनी! अनुमति समय के बाहर व्यक्ति देखा गया है।'
   };
 
+  const ENGLISH_PHRASES = {
+    unknown: 'Warning! Unknown person detected.',
+    outside_hours: 'Alert! Person detected outside allowed hours.'
+  };
+
   let audioCtx = null;
   let activeStopTimer = null;
+  let activeFadeTimer = null;
   let activeOsc = null;
   let activeSweepTimer = null;
+  let activeAlarmResolve = null;
   let pendingSpeechTimer = null;
+  let alertSequenceId = 0;
   let lastAlarmAt = 0;
   let isSendingTelegram = false;
 
@@ -69,33 +78,41 @@ window.RECAM_ALERTS = (() => {
   }
 
   /**
-   * Speak a Hindi (hi-IN) alert using Web Speech API, falling back gracefully
-   * if speechSynthesis or a Hindi voice pack is unavailable on the device.
+   * Speak an alert phrase in Hindi (hi-IN) or English (en-IN), falling back
+   * gracefully if speechSynthesis or a matching voice pack is unavailable.
    */
-  function speakHindiAlert(eventType = 'unknown', { delayMs = 0 } = {}) {
-    const phrase = HINDI_PHRASES[eventType] || HINDI_PHRASES.unknown;
+  function speakAlert(eventType = 'unknown', { lang = 'hi-IN', delayMs = 0, sequenceId = alertSequenceId } = {}) {
+    const isEn = String(lang).toLowerCase().startsWith('en');
+    const targetLang = isEn ? 'en-IN' : 'hi-IN';
+    const phraseMap = isEn ? ENGLISH_PHRASES : HINDI_PHRASES;
+    const phrase = phraseMap[eventType] || phraseMap.unknown;
+
     if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof window.SpeechSynthesisUtterance !== 'function') {
-      return { ok: false, reason: 'unsupported', text: phrase };
+      return { ok: false, reason: 'unsupported', text: phrase, lang: targetLang };
     }
 
     stopSpeech();
 
     const speakNow = () => {
       pendingSpeechTimer = null;
+      // Never speak if user hit Mute/Dismiss or started a newer alert sequence.
+      if (sequenceId !== alertSequenceId || activeOsc) {
+        return;
+      }
       try {
         const synth = window.speechSynthesis;
         const utterance = new window.SpeechSynthesisUtterance(phrase);
-        utterance.lang = 'hi-IN';
-        utterance.rate = 0.95;
+        utterance.lang = targetLang;
+        utterance.rate = isEn ? 1.0 : 0.95;
         utterance.pitch = 1.0;
 
-        // Prefer an installed hi-IN (or hi-*) voice when the browser exposes one.
         const voices = typeof synth.getVoices === 'function' ? synth.getVoices() : [];
-        const hindiVoice =
-          voices.find((v) => v.lang && v.lang.toLowerCase() === 'hi-in') ||
-          voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('hi'));
-        if (hindiVoice) {
-          utterance.voice = hindiVoice;
+        const langPrefix = targetLang.toLowerCase().slice(0, 2);
+        const matchVoice =
+          voices.find((v) => v.lang && v.lang.toLowerCase() === targetLang.toLowerCase()) ||
+          voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(langPrefix));
+        if (matchVoice) {
+          utterance.voice = matchVoice;
         }
 
         synth.cancel();
@@ -111,14 +128,20 @@ window.RECAM_ALERTS = (() => {
       speakNow();
     }
 
-    return { ok: true, text: phrase, lang: 'hi-IN' };
+    return { ok: true, text: phrase, lang: targetLang };
   }
 
   /**
-   * Stop any currently playing alarm siren and Hindi speech immediately.
+   * Backward-compatible Hindi voice alert wrapper.
    */
-  function stopAlarm() {
-    stopSpeech();
+  function speakHindiAlert(eventType = 'unknown', options = {}) {
+    return speakAlert(eventType, { ...options, lang: 'hi-IN' });
+  }
+
+  /**
+   * Stop only the siren oscillator/timers and resolve its completion promise.
+   */
+  function stopSirenOnly(completed = false) {
     if (activeSweepTimer) {
       clearInterval(activeSweepTimer);
       activeSweepTimer = null;
@@ -126,6 +149,10 @@ window.RECAM_ALERTS = (() => {
     if (activeStopTimer) {
       clearTimeout(activeStopTimer);
       activeStopTimer = null;
+    }
+    if (activeFadeTimer) {
+      clearTimeout(activeFadeTimer);
+      activeFadeTimer = null;
     }
     if (activeOsc) {
       try {
@@ -137,13 +164,32 @@ window.RECAM_ALERTS = (() => {
     if (navigator.vibrate) {
       try { navigator.vibrate(0); } catch (_) {}
     }
+
+    if (activeAlarmResolve) {
+      const resolve = activeAlarmResolve;
+      activeAlarmResolve = null;
+      resolve({ completed });
+    }
   }
 
   /**
-   * Play a loud alternating dual-tone security siren for ~2.6 seconds.
+   * Immediately stop any ringing alarm siren AND cancel queued/active speech.
+   * Used by Mute, Silence / Dismiss, and disconnect.
    */
-  function playSiren(durationMs = 2600) {
+  function stopAlarm() {
+    alertSequenceId += 1;
+    stopSpeech();
+    stopSirenOnly(false);
+  }
+
+  /**
+   * Play a loud alternating dual-tone security siren and return a Promise that
+   * resolves once the siren finishes naturally (`{ completed: true }`) or is
+   * cancelled early via `stopAlarm()` (`{ completed: false }`).
+   */
+  function playSiren(durationMs = 2200, { onComplete = null } = {}) {
     stopAlarm();
+    const mySeq = alertSequenceId;
 
     // Vibrate phone if supported (safe no-op on desktops).
     if (navigator.vibrate) {
@@ -153,49 +199,63 @@ window.RECAM_ALERTS = (() => {
     }
 
     const ctx = ensureAudioContext();
-    if (!ctx) return false;
+    if (!ctx) {
+      const done = { completed: false, reason: 'audio-unavailable' };
+      if (typeof onComplete === 'function') onComplete(done);
+      return Promise.resolve(done);
+    }
 
     if (ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
     }
 
-    try {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
+    return new Promise((resolve) => {
+      activeAlarmResolve = (result) => {
+        if (typeof onComplete === 'function') onComplete(result);
+        resolve(result);
+      };
 
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      try {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
 
-      // Keep volume high enough to be unmistakable without severe clipping.
-      gain.gain.setValueAtTime(0.001, ctx.currentTime);
-      gain.gain.linearRampToValueAtTime(0.32, ctx.currentTime + 0.04);
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
 
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
+        gain.gain.setValueAtTime(0.001, ctx.currentTime);
+        gain.gain.linearRampToValueAtTime(0.32, ctx.currentTime + 0.04);
 
-      let high = true;
-      activeSweepTimer = setInterval(() => {
-        if (!activeOsc || !audioCtx) return;
-        high = !high;
-        activeOsc.frequency.setTargetAtTime(high ? 960 : 620, audioCtx.currentTime, 0.04);
-      }, 240);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
 
-      activeOsc = osc;
-      activeStopTimer = setTimeout(() => {
-        if (gain && audioCtx) {
-          try {
-            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.08);
-          } catch (_) {}
-        }
-        setTimeout(stopAlarm, 90);
-      }, durationMs);
+        let high = true;
+        activeSweepTimer = setInterval(() => {
+          if (!activeOsc || !audioCtx) return;
+          high = !high;
+          activeOsc.frequency.setTargetAtTime(high ? 960 : 620, audioCtx.currentTime, 0.04);
+        }, 240);
 
-      return true;
-    } catch (err) {
-      console.warn('WebAudio siren failed:', err);
-      return false;
-    }
+        activeOsc = osc;
+        activeStopTimer = setTimeout(() => {
+          activeStopTimer = null;
+          if (gain && audioCtx) {
+            try {
+              gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.08);
+            } catch (_) {}
+          }
+          activeFadeTimer = setTimeout(() => {
+            activeFadeTimer = null;
+            if (mySeq === alertSequenceId) {
+              stopSirenOnly(true);
+            }
+          }, 90);
+        }, durationMs);
+      } catch (err) {
+        console.warn('WebAudio siren failed:', err);
+        stopSirenOnly(false);
+      }
+    });
   }
 
   /**
@@ -209,26 +269,64 @@ window.RECAM_ALERTS = (() => {
   }
 
   /**
-   * Trigger an unknown-person alert if cooldown has expired.
-   * Always returns { triggered, soundPlayed, cooldownRemainingMs }.
+   * Trigger an alert respecting the 30s cooldown.
+   * When enabled, plays the alarm FIRST, waits until it finishes naturally,
+   * pauses ~250ms, and ONLY THEN speaks the Hindi/English voice alert.
    */
-  function triggerUnknownAlarm({ alarmEnabled = true, force = false } = {}) {
+  function triggerUnknownAlarm({
+    alarmEnabled = true,
+    force = false,
+    eventType = 'unknown',
+    voiceEnabled = false,
+    voiceLang = 'hi-IN',
+    durationMs = 2200,
+    pauseAfterAlarmMs = POST_ALARM_PAUSE_MS
+  } = {}) {
     const cooldownMs = Number(cfg.ALARM_COOLDOWN_MS) || DEFAULT_COOLDOWN_MS;
     const remaining = getCooldownRemainingMs();
     if (!force && remaining > 0) {
-      return { triggered: false, soundPlayed: false, cooldownRemainingMs: remaining };
+      return {
+        triggered: false,
+        soundPlayed: false,
+        cooldownRemainingMs: remaining,
+        finished: Promise.resolve({ triggered: false, completed: false })
+      };
     }
 
     lastAlarmAt = Date.now();
-    let soundPlayed = false;
-    if (alarmEnabled) {
-      soundPlayed = playSiren();
+    if (!alarmEnabled) {
+      return {
+        triggered: true,
+        soundPlayed: false,
+        cooldownRemainingMs: cooldownMs,
+        finished: Promise.resolve({ triggered: true, completed: false })
+      };
     }
+
+    const alarmPromise = playSiren(durationMs);
+    const mySeq = alertSequenceId;
+
+    const finished = alarmPromise.then((res) => {
+      // Cancelled by Mute/Dismiss while ringing: never queue voice speech.
+      if (!res || !res.completed || mySeq !== alertSequenceId) {
+        return { triggered: true, completed: false, voiceQueued: false };
+      }
+      if (voiceEnabled) {
+        speakAlert(eventType, {
+          lang: voiceLang,
+          delayMs: pauseAfterAlarmMs,
+          sequenceId: mySeq
+        });
+        return { triggered: true, completed: true, voiceQueued: true };
+      }
+      return { triggered: true, completed: true, voiceQueued: false };
+    });
 
     return {
       triggered: true,
-      soundPlayed,
-      cooldownRemainingMs: cooldownMs
+      soundPlayed: true,
+      cooldownRemainingMs: cooldownMs,
+      finished
     };
   }
 
@@ -395,11 +493,15 @@ window.RECAM_ALERTS = (() => {
   return {
     unlockAudio,
     playSiren,
+    playAlarm: playSiren,
     stopAlarm,
     stopSpeech,
     isAlarmPlaying: () => Boolean(activeOsc),
+    speakAlert,
     speakHindiAlert,
     HINDI_PHRASES,
+    ENGLISH_PHRASES,
+    POST_ALARM_PAUSE_MS,
     triggerUnknownAlarm,
     getCooldownRemainingMs,
     resetCooldown,

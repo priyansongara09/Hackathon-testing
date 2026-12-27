@@ -589,7 +589,13 @@
     });
 
     if (hasAlert) {
-      const outcome = alerts.triggerUnknownAlarm({ alarmEnabled: settings.alarmEnabled });
+      const eventType = unknownFaces.length > 0 ? 'unknown' : 'outside_hours';
+      const outcome = alerts.triggerUnknownAlarm({
+        alarmEnabled: settings.alarmEnabled,
+        eventType,
+        voiceEnabled: Boolean(settings.hindiVoiceEnabled),
+        voiceLang: 'hi-IN'
+      });
       startCooldownTicker();
 
       // Only re-open the warning banner when cooldown allows a fresh alert,
@@ -608,16 +614,10 @@
 
         if (unknownFaces.length > 0) {
           addLogLine(`UNKNOWN person detected — ${soundNote}`, 'unknown');
-          if (settings.alarmEnabled && settings.hindiVoiceEnabled) {
-            alerts.speakHindiAlert('unknown', { delayMs: 1950 });
-          }
           dispatchUnknownTelegramAlert(unknownFaces.length);
         } else {
           const names = [...new Set(outsideFaces.map((f) => f.name))];
           addLogLine(`OUTSIDE HOURS: ${names.join(', ')} — ${soundNote}`, 'outside');
-          if (settings.alarmEnabled && settings.hindiVoiceEnabled) {
-            alerts.speakHindiAlert('outside_hours', { delayMs: 1950 });
-          }
           dispatchOutsideHoursTelegramAlert(names);
         }
       }
