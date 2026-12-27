@@ -53,6 +53,7 @@
   const alarmToggleBtnSettings = document.getElementById('alarmToggleBtnSettings');
   const testAlarmBtn = document.getElementById('testAlarmBtn');
   const muteBtn = document.getElementById('muteBtn');
+  const intercomMicBtn = document.getElementById('intercomMicBtn');
   const fullscreenBtn = document.getElementById('fullscreenBtn');
   const reconnectBtn = document.getElementById('reconnectBtn');
   const disconnectBtn = document.getElementById('disconnectBtn');
@@ -101,6 +102,9 @@
   let peer = null;
   let dataConn = null;
   let mediaCall = null;
+  let intercomCall = null;
+  let intercomStream = null;
+  let intercomActive = false;
   let userDisconnected = false;
   let hasEverConnected = false;
   let hasActiveStream = false;
@@ -261,7 +265,132 @@
   }
 
   function updateMuteButton() {
-    muteBtn.textContent = remoteVideo.muted ? '🔇 Unmute Audio' : '🔊 Mute Audio';
+    muteBtn.textContent = remoteVideo.muted ? '🔇 Speaker: OFF' : '🔊 Speaker: ON';
+    muteBtn.className = remoteVideo.muted ? 'btn btn-secondary' : 'btn btn-active';
+  }
+
+  function updateIntercomButton() {
+    if (!intercomMicBtn) return;
+    if (intercomActive) {
+      intercomMicBtn.textContent = '🔴 Intercom: ON';
+      intercomMicBtn.className = 'btn btn-intercom-live';
+    } else {
+      intercomMicBtn.textContent = '🎙️ Intercom: OFF';
+      intercomMicBtn.className = 'btn btn-secondary';
+    }
+  }
+
+  function sendIntercomState(active) {
+    if (dataConn && dataConn.open) {
+      try {
+        dataConn.send({ type: 'intercom-state', active: Boolean(active) });
+      } catch (_) {}
+    }
+  }
+
+  function stopIntercom(notifyCamera = true) {
+    if (notifyCamera && intercomActive) {
+      sendIntercomState(false);
+    }
+    intercomActive = false;
+    if (intercomCall) {
+      try { intercomCall.close(); } catch (_) {}
+      intercomCall = null;
+    }
+    if (intercomStream) {
+      intercomStream.getTracks().forEach((track) => track.stop());
+      intercomStream = null;
+    }
+    updateIntercomButton();
+  }
+
+  async function toggleIntercom() {
+    alerts.unlockAudio();
+
+    if (intercomActive) {
+      stopIntercom(true);
+      ui.showToast('Intercom mic OFF', 'info');
+      return;
+    }
+
+    if (!peer || peer.destroyed || !peer.open || !targetCode || !hasActiveStream) {
+      ui.showToast('Connect to a live camera first to use Intercom', 'error');
+      return;
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      ui.showToast('Microphone unavailable (HTTPS or localhost required)', 'error');
+      return;
+    }
+
+    if (intercomMicBtn) intercomMicBtn.disabled = true;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: false,
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        }
+      });
+
+      // Ensure user didn't disconnect while waiting for mic prompt.
+      if (!peer || peer.destroyed || !targetCode || userDisconnected) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
+      intercomStream = stream;
+      const call = peer.call(cfg.cameraPeerId(targetCode), stream, {
+        metadata: { type: 'intercom' }
+      });
+
+      if (!call) {
+        stream.getTracks().forEach((t) => t.stop());
+        intercomStream = null;
+        ui.showToast('Could not start intercom audio call', 'error');
+        return;
+      }
+
+      intercomCall = call;
+      intercomActive = true;
+      updateIntercomButton();
+      sendIntercomState(true);
+      ui.showToast('Intercom LIVE — speaking to camera', 'success');
+
+      stream.getAudioTracks().forEach((track) => {
+        track.addEventListener('ended', () => {
+          if (intercomStream === stream) stopIntercom(true);
+        });
+      });
+
+      call.on('close', () => {
+        if (intercomCall === call) stopIntercom(false);
+      });
+      call.on('error', () => {
+        if (intercomCall === call) {
+          stopIntercom(true);
+          ui.showToast('Intercom audio interrupted', 'error');
+        }
+      });
+      if (call.peerConnection) {
+        call.peerConnection.addEventListener('iceconnectionstatechange', () => {
+          const iceState = call.peerConnection.iceConnectionState;
+          if ((iceState === 'failed' || iceState === 'closed') && intercomCall === call) {
+            stopIntercom(true);
+          }
+        });
+      }
+    } catch (err) {
+      stopIntercom(false);
+      const msg =
+        err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')
+          ? 'Microphone permission denied — video feed stays live'
+          : 'Could not access microphone for Intercom';
+      ui.showToast(msg, 'error');
+    } finally {
+      if (intercomMicBtn) intercomMicBtn.disabled = false;
+    }
   }
 
   // ---------- Allow List Rendering & Enrollment ----------
@@ -669,6 +798,7 @@
   function cleanupSession() {
     clearTimers();
     hasActiveStream = false;
+    stopIntercom(false);
     detector.stop();
     updateFaceCountUI(0);
     if (mediaCall) {
@@ -1264,6 +1394,10 @@
     updateMuteButton();
   });
 
+  if (intercomMicBtn) {
+    intercomMicBtn.addEventListener('click', toggleIntercom);
+  }
+
   fullscreenBtn.addEventListener('click', toggleFullscreenMode);
 
   reconnectBtn.addEventListener('click', () => {
@@ -1319,6 +1453,8 @@
     updateTelegramUI();
     updateThresholdUI();
     updateDetectionButton();
+    updateMuteButton();
+    updateIntercomButton();
     updateCooldownUI();
     updateImpactUI();
     syncAddScheduleVisibility();

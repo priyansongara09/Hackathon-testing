@@ -15,6 +15,8 @@
 
   // DOM references
   const localVideo = document.getElementById('localVideo');
+  const viewerAudio = document.getElementById('viewerAudio');
+  const ownerSpeakingBadge = document.getElementById('ownerSpeakingBadge');
   const videoPlaceholder = document.getElementById('videoPlaceholder');
   const cameraStatusEl = document.getElementById('cameraStatus');
   const insecureBanner = document.getElementById('insecureBanner');
@@ -29,6 +31,8 @@
   const peerStatusEl = document.getElementById('peerStatus');
   const batteryStatusEl = document.getElementById('batteryStatus');
 
+  const cameraMicBtn = document.getElementById('cameraMicBtn');
+  const cameraSpeakerBtn = document.getElementById('cameraSpeakerBtn');
   const flipBtn = document.getElementById('flipBtn');
   const toggleStreamBtn = document.getElementById('toggleStreamBtn');
   const copyCodeBtn = document.getElementById('copyCodeBtn');
@@ -43,6 +47,10 @@
   let isSwitchingCamera = false;
   let wakeLock = null;
   let batteryInfo = null; // { supported, levelPct, charging, low }
+  let cameraMicEnabled = true;
+  let cameraSpeakerEnabled = true;
+  let activeIntercomCall = null;
+  const speakingViewers = new Set();
 
   let pairingCode = loadOrCreatePairingCode();
   let peer = null;
@@ -279,8 +287,58 @@
     });
   }
 
+  function updateCameraAudioButtons() {
+    const hasMic = Boolean(localStream && localStream.getAudioTracks().length > 0);
+    if (cameraMicBtn) {
+      cameraMicBtn.disabled = !hasMic;
+      if (!hasMic) {
+        cameraMicBtn.textContent = '🎤 No Mic';
+        cameraMicBtn.className = 'btn btn-secondary';
+      } else {
+        cameraMicBtn.textContent = cameraMicEnabled ? '🎤 Mic: ON' : '🔇 Mic: OFF';
+        cameraMicBtn.className = cameraMicEnabled ? 'btn btn-active' : 'btn btn-secondary';
+      }
+    }
+    if (cameraSpeakerBtn) {
+      cameraSpeakerBtn.textContent = cameraSpeakerEnabled ? '🔊 Speaker: ON' : '🔇 Speaker: OFF';
+      cameraSpeakerBtn.className = cameraSpeakerEnabled ? 'btn btn-active' : 'btn btn-secondary';
+    }
+    if (viewerAudio) {
+      viewerAudio.muted = !cameraSpeakerEnabled;
+    }
+  }
+
+  function unlockViewerAudio() {
+    if (!viewerAudio) return;
+    viewerAudio.muted = !cameraSpeakerEnabled;
+    if (viewerAudio.srcObject) {
+      viewerAudio.play().catch(() => {});
+    }
+  }
+
+  function updateOwnerSpeakingUI() {
+    const speaking = speakingViewers.size > 0;
+    if (ownerSpeakingBadge) {
+      ownerSpeakingBadge.classList.toggle('hidden', !speaking);
+    }
+  }
+
+  function stopIntercomAudio(viewerId = null) {
+    if (viewerId) {
+      speakingViewers.delete(viewerId);
+    } else {
+      speakingViewers.clear();
+    }
+    if (activeIntercomCall && (!viewerId || activeIntercomCall.peer === viewerId)) {
+      try { activeIntercomCall.close(); } catch (_) {}
+      activeIntercomCall = null;
+      if (viewerAudio) viewerAudio.srcObject = null;
+    }
+    updateOwnerSpeakingUI();
+  }
+
   function notifyViewersCameraState(stream) {
-    const hasAudio = stream.getAudioTracks().length > 0;
+    const hasAudio = stream.getAudioTracks().length > 0 && cameraMicEnabled;
     viewers.forEach(({ conn }) => {
       if (!conn || !conn.open) return;
       try {
@@ -312,7 +370,13 @@
       videoPlaceholder.classList.add('hidden');
 
       const hasAudio = stream.getAudioTracks().length > 0;
-      audioStatusEl.textContent = hasAudio ? 'On (muted here)' : 'Video only';
+      stream.getAudioTracks().forEach((track) => {
+        track.enabled = cameraMicEnabled;
+      });
+      audioStatusEl.textContent = hasAudio
+        ? (cameraMicEnabled ? 'On (muted here)' : 'Mic muted')
+        : 'Video only';
+      updateCameraAudioButtons();
       toggleStreamBtn.textContent = '⏹ Stop Camera';
       toggleStreamBtn.className = 'btn btn-danger';
 
@@ -375,9 +439,11 @@
     releaseWakeLock();
 
     closeAllViewers();
+    stopIntercomAudio();
     destroyPeer();
 
     audioStatusEl.textContent = 'Off';
+    updateCameraAudioButtons();
     peerStatusEl.textContent = 'Disconnected';
     toggleStreamBtn.textContent = '▶️ Start Camera';
     toggleStreamBtn.className = 'btn btn-primary';
@@ -469,6 +535,7 @@
     const entry = viewers.get(viewerId);
     if (!entry) return;
     viewers.delete(viewerId);
+    stopIntercomAudio(viewerId);
     try { entry.call?.close(); } catch (_) {}
     try { entry.conn?.close(); } catch (_) {}
     updateViewerCountUI();
@@ -552,12 +619,23 @@
           conn.send({
             type: 'camera-ready',
             facingMode,
-            hasAudio: localStream.getAudioTracks().length > 0
+            hasAudio: localStream.getAudioTracks().length > 0 && cameraMicEnabled
           });
         } catch (_) {}
 
         broadcastBatteryStatus(conn);
         callViewer(viewerId);
+      });
+
+      conn.on('data', (msg) => {
+        if (msg?.type === 'intercom-state') {
+          if (msg.active) {
+            speakingViewers.add(viewerId);
+          } else {
+            speakingViewers.delete(viewerId);
+          }
+          updateOwnerSpeakingUI();
+        }
       });
 
       conn.on('close', () => {
@@ -566,6 +644,51 @@
       conn.on('error', () => {
         if (viewers.get(viewerId)?.conn === conn) removeViewer(viewerId);
       });
+    });
+
+    // Dedicated incoming talk-back intercom call from Viewer (separate from video stream).
+    peer.on('call', (incomingCall) => {
+      const meta = incomingCall?.metadata || {};
+      if (meta.type !== 'intercom') {
+        try { incomingCall.close(); } catch (_) {}
+        return;
+      }
+
+      const viewerId = incomingCall.peer;
+      if (activeIntercomCall && activeIntercomCall !== incomingCall) {
+        try { activeIntercomCall.close(); } catch (_) {}
+      }
+
+      activeIntercomCall = incomingCall;
+      incomingCall.answer();
+
+      incomingCall.on('stream', (remoteAudioStream) => {
+        if (activeIntercomCall !== incomingCall) return;
+        speakingViewers.add(viewerId);
+        updateOwnerSpeakingUI();
+        if (viewerAudio) {
+          viewerAudio.srcObject = remoteAudioStream;
+          viewerAudio.muted = !cameraSpeakerEnabled;
+          viewerAudio.play().catch(() => {
+            ui.showToast('Tap Speaker to hear owner intercom audio', 'info');
+          });
+        }
+      });
+
+      incomingCall.on('close', () => {
+        if (activeIntercomCall === incomingCall) stopIntercomAudio(viewerId);
+      });
+      incomingCall.on('error', () => {
+        if (activeIntercomCall === incomingCall) stopIntercomAudio(viewerId);
+      });
+      if (incomingCall.peerConnection) {
+        incomingCall.peerConnection.addEventListener('iceconnectionstatechange', () => {
+          const iceState = incomingCall.peerConnection.iceConnectionState;
+          if ((iceState === 'failed' || iceState === 'closed') && activeIntercomCall === incomingCall) {
+            stopIntercomAudio(viewerId);
+          }
+        });
+      }
     });
 
     peer.on('disconnected', () => {
@@ -605,6 +728,30 @@
   }
 
   // ---------- Event Listeners ----------
+
+  if (cameraMicBtn) {
+    cameraMicBtn.addEventListener('click', () => {
+      unlockViewerAudio();
+      if (!localStream || localStream.getAudioTracks().length === 0) return;
+      cameraMicEnabled = !cameraMicEnabled;
+      localStream.getAudioTracks().forEach((track) => {
+        track.enabled = cameraMicEnabled;
+      });
+      audioStatusEl.textContent = cameraMicEnabled ? 'On (muted here)' : 'Mic muted';
+      updateCameraAudioButtons();
+      notifyViewersCameraState(localStream);
+      ui.showToast(cameraMicEnabled ? 'Camera mic ON' : 'Camera mic muted', 'info');
+    });
+  }
+
+  if (cameraSpeakerBtn) {
+    cameraSpeakerBtn.addEventListener('click', () => {
+      cameraSpeakerEnabled = !cameraSpeakerEnabled;
+      updateCameraAudioButtons();
+      unlockViewerAudio();
+      ui.showToast(cameraSpeakerEnabled ? 'Camera speaker ON' : 'Camera speaker muted', 'info');
+    });
+  }
 
   flipBtn.addEventListener('click', () => {
     if (isSwitchingCamera) return;
@@ -672,6 +819,7 @@
   window.addEventListener('beforeunload', () => {
     manualStop = true;
     cameraActive = false;
+    stopIntercomAudio();
     releaseWakeLock();
     if (localStream) {
       localStream.getTracks().forEach((track) => track.stop());
@@ -685,6 +833,7 @@
     insecureBanner.classList.remove('hidden');
   }
 
+  updateCameraAudioButtons();
   renderPairingUI();
   initBatteryGuard();
   startCamera();

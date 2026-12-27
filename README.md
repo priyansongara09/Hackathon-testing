@@ -55,6 +55,9 @@ Turn any old smartphone into a smart, privacy-first CCTV camera using only a web
   - **Live Status Q&A:** `"status"`, `"report"`, `"who is there"`, `"स्टेटस"`, `"रिपोर्ट"`, `"कौन है"`, `"हाल बताओ"`
   - **Test Alert / Reconnect / Fullscreen:** `"test alert"`, `"send alert"`, `"अलर्ट भेजो"`, `"टेस्ट अलर्ट"`, `"reconnect"`, `"दोबारा जोड़ो"`, `"fullscreen"`, `"फुल स्क्रीन"`
   - **Language Switch:** `"hindi"`, `"हिंदी"`, `"english"`, `"इंग्लिश"`, `"अंग्रेजी"`
+- **Phase 8 — Two-Way Audio Intercom:**
+  - **Camera Node:** Mic ON/OFF toggle (keeps video live even if muted/denied), Speaker ON/OFF toggle (`<audio id="viewerAudio">`), and live **"Owner Speaking..."** badge.
+  - **Viewer Dashboard:** Speaker ON/OFF toggle and dedicated **Intercom Mic** toggle (default OFF to prevent echo, separate from Voice Bot mic) streaming talk-back audio via a dedicated PeerJS media call (`metadata: { type: 'intercom' }`) with echo cancellation, noise suppression, and auto-gain control.
 
 ---
 

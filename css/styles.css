@@ -920,18 +920,20 @@ input {
 @media (min-width: 820px) {
   .controls-dock {
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     align-items: center;
+    justify-content: center;
     gap: 6px;
     padding: 7px;
-    border-radius: 999px;
+    border-radius: 28px;
   }
 
   .controls-dock .btn {
-    flex: 1 1 0;
+    flex: 1 1 118px;
     min-width: 0;
     white-space: nowrap;
-    font-size: 0.79rem;
+    padding: 8px 11px;
+    font-size: 0.78rem;
   }
 }
 
@@ -1117,6 +1119,22 @@ body:has(#unknownAlertBanner:not(.hidden)) .video-stage {
   border-color: var(--success);
   background: rgba(21, 128, 61, 0.55);
   color: #dcfce7;
+}
+
+.live-chip-speaking {
+  border-color: var(--orange);
+  background: var(--orange);
+  color: #ffffff;
+  box-shadow: 0 0 18px rgba(242, 122, 48, 0.65);
+  animation: pulse 0.9s ease-in-out infinite;
+}
+
+.btn-intercom-live {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.45);
+  animation: alarmPulse 0.9s infinite alternate;
 }
 
 /* Warm orange room/code pill on stream card subtitle */

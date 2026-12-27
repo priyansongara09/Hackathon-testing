@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./css/styles.css?v=15" />
+  <link rel="stylesheet" href="./css/styles.css?v=16" />
 </head>
 <body>
   <main class="container container-narrow stack">
@@ -43,6 +43,8 @@
       <div class="video-stage video-stage-tall">
         <!-- Muted locally so phone microphone doesn't create echo/feedback -->
         <video id="localVideo" autoplay playsinline muted></video>
+        <!-- Hidden audio element for incoming Viewer talk-back intercom -->
+        <audio id="viewerAudio" autoplay playsinline></audio>
         <div id="videoPlaceholder" class="video-placeholder">
           <div class="icon" aria-hidden="true">📷</div>
           <div>Starting camera preview&hellip;</div>
@@ -52,11 +54,16 @@
             <span class="dot"></span>
             <span id="streamLabel">Camera</span>
           </div>
+          <div class="live-chip live-chip-speaking hidden" id="ownerSpeakingBadge">
+            🎙️ Owner Speaking...
+          </div>
           <div class="live-chip" id="viewerCountChip">0 viewers</div>
         </div>
       </div>
 
       <div class="btn-grid">
+        <button id="cameraMicBtn" class="btn btn-active" type="button">🎤 Mic: ON</button>
+        <button id="cameraSpeakerBtn" class="btn btn-active" type="button">🔊 Speaker: ON</button>
         <button id="flipBtn" class="btn btn-secondary" type="button">🔄 Flip Camera</button>
         <button id="toggleStreamBtn" class="btn btn-danger" type="button">⏹ Stop Camera</button>
       </div>
@@ -122,6 +129,6 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script src="./js/config.js?v=9"></script>
   <script src="./js/ui.js?v=8"></script>
-  <script src="./js/camera.js?v=10"></script>
+  <script src="./js/camera.js?v=16"></script>
 </body>
 </html>
