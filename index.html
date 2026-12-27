@@ -3,34 +3,53 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0B0F17" />
-  <title>ReCam — Smart Privacy-First CCTV</title>
+  <meta name="theme-color" content="#1F2124" />
+  <title>ReCam — Smart Security. Zero E-Waste.</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./css/styles.css?v=13" />
+  <link rel="stylesheet" href="./css/styles.css?v=14" />
 </head>
 <body>
   <main class="container stack-lg">
-    <section class="hero">
-      <img class="hero-logo" src="./icons/icon.svg" alt="ReCam Logo" />
-      <div class="hero-badge">Privacy-First &bull; Browser-Only &bull; Zero E-Waste</div>
-      <h1>ReCam</h1>
-      <p>
-        Turn any old smartphone into a smart CCTV camera using only a web browser.
-        Watch live video remotely over encrypted peer-to-peer WebRTC.
-      </p>
+    <!-- Editorial Security Hero + Circular Warranty Seal -->
+    <section class="hero-editorial">
+      <div class="hero-copy">
+        <div class="hero-brand-row">
+          <img class="hero-logo" src="./icons/icon.svg" alt="ReCam Logo" />
+          <span class="hero-badge">Privacy-First &bull; Browser-Only</span>
+        </div>
+        <h1>ReCam</h1>
+        <p class="hero-tagline">Smart Security. Zero E-Waste.</p>
+        <p class="hero-desc">
+          Turn any old smartphone into a smart CCTV camera using only a web browser.
+          Encrypted peer-to-peer WebRTC, local face AI, and instant Telegram + voice alerts.
+        </p>
+      </div>
+
+      <div class="warranty-seal" aria-label="0 rupees hardware cost">
+        <span class="warranty-seal__amount">₹0</span>
+        <span class="warranty-seal__label">Hardware Cost</span>
+        <span class="warranty-seal__sub">vs ₹8,000 CCTV</span>
+      </div>
     </section>
 
-    <!-- Primary role picker: old phone = Camera, owner's phone/laptop = Viewer -->
+    <!-- Gold Highlight Banner Strip -->
+    <section class="gold-ribbon" aria-label="Core highlights">
+      <div class="gold-ribbon__item">💰 ₹0 vs ₹8,000 CCTV</div>
+      <div class="gold-ribbon__item">🧠 On-Device Face AI</div>
+      <div class="gold-ribbon__item">📲 Instant Telegram + Voice Alerts</div>
+    </section>
+
+    <!-- Side-by-Side Camera Node & Viewer Dashboard Cards -->
     <section class="cta-grid" aria-label="Choose device role">
       <a class="cta-card cta-card-primary" href="./camera.html">
         <div class="cta-icon" aria-hidden="true">📱</div>
         <div>
-          <h2>Use this phone as Camera</h2>
-          <p>Stream live video, generate a pairing code &amp; QR code, and keep the screen awake.</p>
+          <h2>Camera Node</h2>
+          <p>Use an old smartphone to stream live video, display a pairing code &amp; QR, and monitor battery health.</p>
         </div>
         <span class="btn btn-primary btn-block">Start Camera Node</span>
       </a>
@@ -38,20 +57,41 @@
       <a class="cta-card" href="./viewer.html">
         <div class="cta-icon" aria-hidden="true">🖥️</div>
         <div>
-          <h2>Open Viewer Dashboard</h2>
-          <p>Enter a pairing code or scan the QR code to watch the live encrypted feed.</p>
+          <h2>Viewer Dashboard</h2>
+          <p>Watch live encrypted video, manage the Allow List schedule, trigger alarms, and use voice commands.</p>
         </div>
-        <span class="btn btn-secondary btn-block">Open Viewer</span>
+        <span class="btn btn-secondary btn-block">Open Viewer Dashboard</span>
       </a>
     </section>
 
-    <section class="feature-pills" aria-label="Key features">
-      <span class="pill">🔒 P2P Encrypted WebRTC</span>
-      <span class="pill">⚡ No App Install Needed</span>
-      <span class="pill">📲 PWA Ready</span>
-      <span class="pill">🧠 On-Device Face AI</span>
+    <!-- Circular Charcoal Feature Icon Badges -->
+    <section class="trust-row" aria-label="Key capabilities">
+      <div class="trust-item">
+        <div class="trust-icon-circle" aria-hidden="true">🔒</div>
+        <div>
+          <strong>P2P Encrypted</strong>
+          <span>Direct WebRTC stream, zero cloud video</span>
+        </div>
+      </div>
+
+      <div class="trust-item">
+        <div class="trust-icon-circle" aria-hidden="true">🕒</div>
+        <div>
+          <strong>Time-Based Allow List</strong>
+          <span>Custom 24h &amp; overnight schedules</span>
+        </div>
+      </div>
+
+      <div class="trust-item">
+        <div class="trust-icon-circle" aria-hidden="true">🎙️</div>
+        <div>
+          <strong>Hindi / EN Voice Bot</strong>
+          <span>Hands-free commands &amp; alerts</span>
+        </div>
+      </div>
     </section>
 
+    <!-- Impact Counter Card -->
     <section class="card impact-card" aria-label="ReCam Impact">
       <div class="card-title" style="margin-bottom: 10px;">Sustainability &amp; Savings Impact</div>
       <div class="impact-grid">
@@ -78,6 +118,13 @@
       via encrypted WebRTC (no cloud recording). Face recognition data stays inside your browser.
     </div>
   </main>
+
+  <footer class="site-footer">
+    <div class="site-footer__inner">
+      <span class="site-footer__brand">ReCam</span>
+      <span>Smart Security. Zero E-Waste. &bull; Built with WebRTC, face-api.js &amp; Web Speech API</span>
+    </div>
+  </footer>
 
   <script src="./js/config.js?v=9"></script>
   <script src="./js/ui.js?v=8"></script>
