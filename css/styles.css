@@ -1049,6 +1049,20 @@ body:has(#unknownAlertBanner:not(.hidden)) .video-stage {
   transform: scaleX(-1);
 }
 
+.video-stage video.night-boost {
+  filter: brightness(1.45) contrast(1.2);
+}
+
+.btn-night-active {
+  background: var(--gold);
+  color: #101214;
+  text-shadow: none;
+  box-shadow:
+    inset 3px 3px 0 var(--gold-hi),
+    inset -3px -3px 0 var(--gold-lo),
+    0 4px 0 #101214;
+}
+
 .overlay-canvas {
   position: absolute;
   inset: 0;

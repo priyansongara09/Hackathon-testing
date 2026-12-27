@@ -27,6 +27,7 @@ window.RECAM_STORAGE = (() => {
     alarmEnabled: true,
     telegramEnabled: true,
     hindiVoiceEnabled: true,
+    nightBoostEnabled: false,
     voiceLang: 'en-IN'
   };
 
@@ -344,6 +345,10 @@ window.RECAM_STORAGE = (() => {
           typeof parsed.hindiVoiceEnabled === 'boolean'
             ? parsed.hindiVoiceEnabled
             : DEFAULT_SETTINGS.hindiVoiceEnabled,
+        nightBoostEnabled:
+          typeof parsed.nightBoostEnabled === 'boolean'
+            ? parsed.nightBoostEnabled
+            : DEFAULT_SETTINGS.nightBoostEnabled,
         voiceLang:
           parsed.voiceLang === 'hi-IN' || parsed.voiceLang === 'en-IN'
             ? parsed.voiceLang

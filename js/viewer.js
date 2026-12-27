@@ -49,6 +49,7 @@
   const faceCountChip = document.getElementById('faceCountChip');
 
   const detectToggleBtn = document.getElementById('detectToggleBtn');
+  const nightBoostBtn = document.getElementById('nightBoostBtn');
   const alarmToggleBtn = document.getElementById('alarmToggleBtn');
   const alarmToggleBtnSettings = document.getElementById('alarmToggleBtnSettings');
   const testAlarmBtn = document.getElementById('testAlarmBtn');
@@ -238,7 +239,13 @@
       canvas.width = width;
       canvas.height = height;
       const ctx = canvas.getContext('2d');
+      if (settings.nightBoostEnabled && 'filter' in ctx) {
+        ctx.filter = detector.NIGHT_BOOST_FILTER || 'brightness(1.45) contrast(1.2)';
+      }
       ctx.drawImage(videoEl, 0, 0, width, height);
+      if ('filter' in ctx) {
+        ctx.filter = 'none';
+      }
       return canvas.toDataURL('image/jpeg', 0.65);
     } catch (_) {
       return '';
@@ -365,6 +372,18 @@
     const on = detector.isEnabled();
     detectToggleBtn.textContent = on ? '🧠 Detection: ON' : '🧠 Detection: OFF';
     detectToggleBtn.className = on ? 'btn btn-active' : 'btn btn-secondary';
+  }
+
+  function updateNightBoostUI() {
+    const on = Boolean(settings.nightBoostEnabled);
+    remoteVideo.classList.toggle('night-boost', on);
+    if (detector.setNightBoost) {
+      detector.setNightBoost(on);
+    }
+    if (nightBoostBtn) {
+      nightBoostBtn.textContent = on ? '☀️ Night Boost: ON' : '🌙 Night Boost: OFF';
+      nightBoostBtn.className = on ? 'btn btn-night-active' : 'btn btn-secondary';
+    }
   }
 
   function updateMuteButton() {
@@ -1462,6 +1481,19 @@
     setDetectionEnabled(!detector.isEnabled());
   });
 
+  if (nightBoostBtn) {
+    nightBoostBtn.addEventListener('click', () => {
+      settings = storage.saveSettings({ nightBoostEnabled: !settings.nightBoostEnabled });
+      updateNightBoostUI();
+      ui.showToast(
+        settings.nightBoostEnabled
+          ? 'Night Boost ON — boosting live preview & AI detection'
+          : 'Night Boost OFF',
+        'info'
+      );
+    });
+  }
+
   alarmToggleBtn.addEventListener('click', toggleAlarm);
   alarmToggleBtnSettings.addEventListener('click', toggleAlarm);
   if (hindiVoiceToggleBtn) {
@@ -1573,6 +1605,7 @@
     updateTelegramUI();
     updateThresholdUI();
     updateDetectionButton();
+    updateNightBoostUI();
     updateMuteButton();
     updateIntercomButton();
     updateCooldownUI();

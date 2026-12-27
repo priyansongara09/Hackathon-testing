@@ -19,6 +19,8 @@ window.RECAM_DETECTOR = (() => {
   let runGeneration = 0;
   let isDetecting = false;
   let enabled = true;
+  let nightBoostEnabled = false;
+  const NIGHT_BOOST_FILTER = 'brightness(1.45) contrast(1.2)';
   let frameCanvas = null; // Reused offscreen canvas to reduce WebGL memory pressure on old phones
 
   let activeVideo = null;
@@ -367,7 +369,14 @@ window.RECAM_DETECTOR = (() => {
     }
 
     const ctx = frameCanvas.getContext('2d');
+    // Feed boosted brightness/contrast pixels into face-api.js when Night Boost is enabled.
+    if ('filter' in ctx) {
+      ctx.filter = nightBoostEnabled ? NIGHT_BOOST_FILTER : 'none';
+    }
     ctx.drawImage(videoEl, 0, 0, width, height);
+    if ('filter' in ctx) {
+      ctx.filter = 'none';
+    }
     return {
       canvas: frameCanvas,
       scaleX: srcW / width,
@@ -498,6 +507,14 @@ window.RECAM_DETECTOR = (() => {
     }
   }
 
+  /**
+   * Toggle low-light Night Boost for the frame fed into face detection.
+   */
+  function setNightBoost(nextEnabled) {
+    nightBoostEnabled = Boolean(nextEnabled);
+    return nightBoostEnabled;
+  }
+
   return {
     loadModels,
     setAllowList,
@@ -510,6 +527,9 @@ window.RECAM_DETECTOR = (() => {
     stop,
     clearOverlay,
     setEnabled,
+    setNightBoost,
+    isNightBoostEnabled: () => nightBoostEnabled,
+    NIGHT_BOOST_FILTER,
     isLoaded: () => modelsLoaded,
     isEnabled: () => enabled,
     getThreshold: () => distanceThreshold

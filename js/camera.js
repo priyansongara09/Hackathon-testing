@@ -33,6 +33,7 @@
 
   const cameraMicBtn = document.getElementById('cameraMicBtn');
   const cameraSpeakerBtn = document.getElementById('cameraSpeakerBtn');
+  const cameraNightBoostBtn = document.getElementById('cameraNightBoostBtn');
   const flipBtn = document.getElementById('flipBtn');
   const toggleStreamBtn = document.getElementById('toggleStreamBtn');
   const copyCodeBtn = document.getElementById('copyCodeBtn');
@@ -49,6 +50,7 @@
   let batteryInfo = null; // { supported, levelPct, charging, low }
   let cameraMicEnabled = true;
   let cameraSpeakerEnabled = true;
+  let nightBoostEnabled = false;
   let activeIntercomCall = null;
   const speakingViewers = new Set();
 
@@ -750,6 +752,24 @@
       updateCameraAudioButtons();
       unlockViewerAudio();
       ui.showToast(cameraSpeakerEnabled ? 'Camera speaker ON' : 'Camera speaker muted', 'info');
+    });
+  }
+
+  function updateCameraNightBoostUI() {
+    if (localVideo) {
+      localVideo.classList.toggle('night-boost', nightBoostEnabled);
+    }
+    if (cameraNightBoostBtn) {
+      cameraNightBoostBtn.textContent = nightBoostEnabled ? '☀️ Night: ON' : '🌙 Night: OFF';
+      cameraNightBoostBtn.className = nightBoostEnabled ? 'btn btn-night-active' : 'btn btn-secondary';
+    }
+  }
+
+  if (cameraNightBoostBtn) {
+    cameraNightBoostBtn.addEventListener('click', () => {
+      nightBoostEnabled = !nightBoostEnabled;
+      updateCameraNightBoostUI();
+      ui.showToast(nightBoostEnabled ? 'Night Boost ON (low-light preview)' : 'Night Boost OFF', 'info');
     });
   }
 
