@@ -94,6 +94,7 @@
   const alertTimelineGrid = document.getElementById('alertTimelineGrid');
   const alertTimelineEmpty = document.getElementById('alertTimelineEmpty');
   const alertHistoryCount = document.getElementById('alertHistoryCount');
+  const exportAlertHistoryBtn = document.getElementById('exportAlertHistoryBtn');
   const clearAlertHistoryBtn = document.getElementById('clearAlertHistoryBtn');
   const telegramStatusBadge = document.getElementById('telegramStatusBadge');
   const telegramToggleBtn = document.getElementById('telegramToggleBtn');
@@ -319,6 +320,50 @@
       card.append(media, body);
       alertTimelineGrid.append(card);
     });
+  }
+
+  function escapeCsvCell(value) {
+    let text = String(value ?? '');
+    // Neutralize spreadsheet formula injection while preserving normal text.
+    if (/^[=+\-@\t\r]/.test(text)) {
+      text = `'${text}`;
+    }
+    if (/[",\n\r]/.test(text)) {
+      return `"${text.replace(/"/g, '""')}"`;
+    }
+    return text;
+  }
+
+  function exportAlertHistoryCsv() {
+    const items = storage.getAlertHistory ? storage.getAlertHistory() : [];
+    if (!items.length) {
+      ui.showToast('No alert logs to export yet', 'info');
+      return;
+    }
+
+    const header = ['timestamp', 'event_type', 'label', 'status'];
+    const rows = items.map((item) => {
+      const ts = new Date(item.timestamp);
+      const iso = Number.isNaN(ts.getTime()) ? '' : ts.toISOString();
+      const eventType = item.type === 'outside_hours' ? 'OUTSIDE_HOURS' : 'UNKNOWN';
+      const status = item.type === 'outside_hours' ? 'outside_hours_alert' : 'unknown_alert';
+      return [iso, eventType, item.label || '', status].map(escapeCsvCell).join(',');
+    });
+
+    const csvContent = [header.join(','), ...rows].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const dateStamp = new Date().toISOString().slice(0, 10);
+
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `recam-alert-logs-${dateStamp}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    ui.showToast(`Exported ${items.length} alert log${items.length === 1 ? '' : 's'} as CSV`, 'success');
   }
 
   function recordAlertHistory(type, label) {
@@ -1523,6 +1568,10 @@
     logInitialized = false;
     addLogLine('Log cleared', 'info');
   });
+
+  if (exportAlertHistoryBtn) {
+    exportAlertHistoryBtn.addEventListener('click', exportAlertHistoryCsv);
+  }
 
   if (clearAlertHistoryBtn) {
     clearAlertHistoryBtn.addEventListener('click', () => {
