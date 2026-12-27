@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="./css/styles.css?v=16" />
+  <link rel="stylesheet" href="./css/styles.css?v=17" />
 </head>
 <body>
   <main class="container stack">
@@ -339,6 +339,27 @@
     </section>
     </div>
 
+    <!-- Alert Timeline / History Gallery (last 20 UNKNOWN & OUTSIDE HOURS events) -->
+    <section class="card stack" aria-label="Alert Timeline History">
+      <div class="row-between">
+        <div>
+          <h2 class="card-title">Alert Timeline / History</h2>
+          <p class="card-subtitle">
+            Last 20 <strong>UNKNOWN</strong> and <strong>OUTSIDE HOURS</strong> snapshots saved locally in this browser.
+          </p>
+        </div>
+        <div class="row">
+          <span class="pill" id="alertHistoryCount">0 / 20</span>
+          <button id="clearAlertHistoryBtn" class="btn btn-danger btn-sm" type="button">Clear Log</button>
+        </div>
+      </div>
+
+      <div id="alertTimelineGrid" class="timeline-grid"></div>
+      <p id="alertTimelineEmpty" class="muted small text-center" style="margin: 4px 0;">
+        No security alerts recorded yet. Unknown or outside-hours detections will appear here with snapshots.
+      </p>
+    </section>
+
     <div class="privacy-note">
       <strong>Privacy Note:</strong> Video is peer-to-peer and encrypted by WebRTC.
       Face models load locally from <code>/models</code>, and all face descriptors stay inside
@@ -352,10 +373,10 @@
   <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
   <script src="./js/config.js?v=9"></script>
   <script src="./js/ui.js?v=8"></script>
-  <script src="./js/storage.js?v=11"></script>
+  <script src="./js/storage.js?v=17"></script>
   <script src="./js/alerts.js?v=12"></script>
   <script src="./js/detector.js?v=9"></script>
   <script src="./js/voicebot.js?v=11"></script>
-  <script src="./js/viewer.js?v=16"></script>
+  <script src="./js/viewer.js?v=17"></script>
 </body>
 </html>

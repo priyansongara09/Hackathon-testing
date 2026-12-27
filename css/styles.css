@@ -1803,6 +1803,104 @@ body:has(#unknownAlertBanner:not(.hidden)) .video-stage {
   margin: 2px 0;
 }
 
+/* ---------- Round 1: Alert Timeline / History Gallery ---------- */
+
+.timeline-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 12px;
+}
+
+.timeline-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.timeline-card[data-type='unknown'] {
+  border-color: var(--danger-border);
+}
+
+.timeline-card[data-type='outside_hours'] {
+  border-color: var(--orange-border);
+}
+
+.timeline-card:hover {
+  transform: translateY(-2px);
+}
+
+.timeline-thumb-wrap {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background: var(--video-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.timeline-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.timeline-thumb-empty {
+  font-size: 2rem;
+  opacity: 0.7;
+}
+
+.timeline-body {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.timeline-badge {
+  display: inline-block;
+  width: fit-content;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.timeline-badge-unknown {
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+  color: #fecaca;
+}
+
+.timeline-badge-outside {
+  background: var(--orange-soft);
+  border: 1px solid var(--orange-border);
+  color: #ffad76;
+}
+
+.timeline-label {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #ffffff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.timeline-time {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

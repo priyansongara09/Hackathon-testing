@@ -90,6 +90,10 @@
   const thresholdValue = document.getElementById('thresholdValue');
   const recognitionLog = document.getElementById('recognitionLog');
   const clearLogBtn = document.getElementById('clearLogBtn');
+  const alertTimelineGrid = document.getElementById('alertTimelineGrid');
+  const alertTimelineEmpty = document.getElementById('alertTimelineEmpty');
+  const alertHistoryCount = document.getElementById('alertHistoryCount');
+  const clearAlertHistoryBtn = document.getElementById('clearAlertHistoryBtn');
   const telegramStatusBadge = document.getElementById('telegramStatusBadge');
   const telegramToggleBtn = document.getElementById('telegramToggleBtn');
   const testTelegramBtn = document.getElementById('testTelegramBtn');
@@ -216,6 +220,105 @@
     const on = Boolean(settings.hindiVoiceEnabled);
     hindiVoiceToggleBtn.textContent = on ? '🗣️ Hindi Voice Alert: ON' : '🗣️ Hindi Voice Alert: OFF';
     hindiVoiceToggleBtn.className = on ? 'btn btn-active' : 'btn btn-secondary';
+  }
+
+  // ---------- Alert Timeline / History Gallery ----------
+
+  function captureHistoryThumbnail(videoEl, maxDim = 160) {
+    if (!videoEl || videoEl.readyState < 2 || !videoEl.videoWidth || !videoEl.videoHeight) {
+      return '';
+    }
+    try {
+      const srcW = videoEl.videoWidth;
+      const srcH = videoEl.videoHeight;
+      const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+      const width = Math.max(1, Math.round(srcW * scale));
+      const height = Math.max(1, Math.round(srcH * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(videoEl, 0, 0, width, height);
+      return canvas.toDataURL('image/jpeg', 0.65);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function formatAlertTimestamp(ts) {
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return '--:--';
+    return d.toLocaleString([], {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    });
+  }
+
+  function renderAlertHistory() {
+    if (!alertTimelineGrid || !storage.getAlertHistory) return;
+    const items = storage.getAlertHistory();
+    const maxItems = storage.MAX_ALERT_HISTORY_ITEMS || 20;
+
+    alertTimelineGrid.innerHTML = '';
+    if (alertHistoryCount) {
+      alertHistoryCount.textContent = `${items.length} / ${maxItems}`;
+    }
+    if (alertTimelineEmpty) {
+      alertTimelineEmpty.classList.toggle('hidden', items.length > 0);
+    }
+
+    items.forEach((item) => {
+      const card = document.createElement('article');
+      card.className = 'timeline-card';
+      card.dataset.type = item.type;
+
+      const media = document.createElement('div');
+      media.className = 'timeline-thumb-wrap';
+      if (item.thumbnail) {
+        const img = document.createElement('img');
+        img.className = 'timeline-thumb';
+        img.src = item.thumbnail;
+        img.alt = item.label || item.type;
+        img.loading = 'lazy';
+        media.append(img);
+      } else {
+        const fallback = document.createElement('div');
+        fallback.className = 'timeline-thumb-empty';
+        fallback.textContent = item.type === 'unknown' ? '🚨' : '⚠️';
+        media.append(fallback);
+      }
+
+      const body = document.createElement('div');
+      body.className = 'timeline-body';
+
+      const badge = document.createElement('span');
+      badge.className =
+        'timeline-badge ' +
+        (item.type === 'unknown' ? 'timeline-badge-unknown' : 'timeline-badge-outside');
+      badge.textContent = item.type === 'unknown' ? 'UNKNOWN' : 'OUTSIDE HOURS';
+
+      const labelEl = document.createElement('div');
+      labelEl.className = 'timeline-label';
+      labelEl.textContent = item.label || '';
+
+      const timeEl = document.createElement('div');
+      timeEl.className = 'timeline-time';
+      timeEl.textContent = formatAlertTimestamp(item.timestamp);
+
+      body.append(badge, labelEl, timeEl);
+      card.append(media, body);
+      alertTimelineGrid.append(card);
+    });
+  }
+
+  function recordAlertHistory(type, label) {
+    if (!storage.addAlertHistoryEntry) return;
+    const thumbnail = captureHistoryThumbnail(remoteVideo, 160);
+    storage.addAlertHistoryEntry({ type, label, thumbnail, timestamp: Date.now() });
+    renderAlertHistory();
   }
 
   function updateImpactUI() {
@@ -743,10 +846,17 @@
 
         if (unknownFaces.length > 0) {
           addLogLine(`UNKNOWN person detected — ${soundNote}`, 'unknown');
+          recordAlertHistory(
+            'unknown',
+            unknownFaces.length === 1
+              ? 'UNKNOWN person detected'
+              : `${unknownFaces.length} UNKNOWN faces detected`
+          );
           dispatchUnknownTelegramAlert(unknownFaces.length);
         } else {
           const names = [...new Set(outsideFaces.map((f) => f.name))];
           addLogLine(`OUTSIDE HOURS: ${names.join(', ')} — ${soundNote}`, 'outside');
+          recordAlertHistory('outside_hours', `OUTSIDE HOURS: ${names.join(', ')}`);
           dispatchOutsideHoursTelegramAlert(names);
         }
       }
@@ -1382,6 +1492,16 @@
     addLogLine('Log cleared', 'info');
   });
 
+  if (clearAlertHistoryBtn) {
+    clearAlertHistoryBtn.addEventListener('click', () => {
+      if (storage.clearAlertHistory) {
+        storage.clearAlertHistory();
+      }
+      renderAlertHistory();
+      ui.showToast('Alert timeline cleared', 'info');
+    });
+  }
+
   window.addEventListener('resize', () => detector.clearOverlay(overlayCanvas));
   document.addEventListener('fullscreenchange', () => detector.clearOverlay(overlayCanvas));
 
@@ -1457,6 +1577,7 @@
     updateIntercomButton();
     updateCooldownUI();
     updateImpactUI();
+    renderAlertHistory();
     syncAddScheduleVisibility();
     initVoiceBot();
 

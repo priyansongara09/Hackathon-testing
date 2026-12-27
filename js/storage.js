@@ -19,6 +19,8 @@ window.RECAM_STORAGE = (() => {
   const LS_ALLOWLIST_KEY = 'recam_allowlist_fallback';
   const LS_SETTINGS_KEY = 'recam_settings';
   const LS_REUSED_CODES_KEY = 'recam_reused_codes';
+  const LS_ALERT_HISTORY_KEY = 'recam_alert_history';
+  const MAX_ALERT_HISTORY_ITEMS = 20;
 
   const DEFAULT_SETTINGS = {
     distanceThreshold: cfg.DEFAULT_DISTANCE_THRESHOLD,
@@ -396,6 +398,68 @@ window.RECAM_STORAGE = (() => {
     }
   }
 
+  /**
+   * Read saved Alert Timeline entries (last 20 UNKNOWN / OUTSIDE HOURS events).
+   */
+  function getAlertHistory() {
+    try {
+      const raw = localStorage.getItem(LS_ALERT_HISTORY_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter((e) => e && (e.type === 'unknown' || e.type === 'outside_hours') && e.timestamp)
+        .slice(0, MAX_ALERT_HISTORY_ITEMS);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /**
+   * Prepend a new alert entry (keeping only the latest 20 entries).
+   * Gracefully drops oldest thumbnails if localStorage quota is tight.
+   */
+  function addAlertHistoryEntry({ type, label = '', thumbnail = '', timestamp = Date.now() }) {
+    if (type !== 'unknown' && type !== 'outside_hours') {
+      return getAlertHistory();
+    }
+
+    const cleanThumb =
+      typeof thumbnail === 'string' && thumbnail.startsWith('data:image/')
+        ? thumbnail
+        : '';
+
+    const entry = {
+      id: createId(),
+      type,
+      label: String(label || (type === 'unknown' ? 'UNKNOWN person detected' : 'OUTSIDE HOURS alert')).slice(0, 80),
+      timestamp: typeof timestamp === 'number' ? timestamp : Date.now(),
+      thumbnail: cleanThumb
+    };
+
+    const next = [entry, ...getAlertHistory()].slice(0, MAX_ALERT_HISTORY_ITEMS);
+
+    try {
+      localStorage.setItem(LS_ALERT_HISTORY_KEY, JSON.stringify(next));
+      return next;
+    } catch (_) {
+      // Retry by stripping thumbnails from the oldest entries if quota is hit.
+      const trimmed = next.map((item, idx) => (idx >= 5 ? { ...item, thumbnail: '' } : item));
+      try {
+        localStorage.setItem(LS_ALERT_HISTORY_KEY, JSON.stringify(trimmed));
+        return trimmed;
+      } catch (__) {
+        return next;
+      }
+    }
+  }
+
+  function clearAlertHistory() {
+    try {
+      localStorage.removeItem(LS_ALERT_HISTORY_KEY);
+    } catch (_) {}
+    return [];
+  }
+
   return {
     getPeople,
     savePerson,
@@ -405,6 +469,10 @@ window.RECAM_STORAGE = (() => {
     saveSettings,
     getReusedPhonesCount,
     recordReusedPhone,
+    getAlertHistory,
+    addAlertHistoryEntry,
+    clearAlertHistory,
+    MAX_ALERT_HISTORY_ITEMS,
     DEFAULT_SETTINGS
   };
 })();
